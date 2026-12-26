@@ -6,28 +6,38 @@ const state = {
   folders: [],
   stats: {},
   models: {},
+  server: { online: true },
+  restarting: false,
+  modelSettings: {
+    profiles: [],
+    autoScanOnStartup: true,
+  },
   scan: { running: false },
   gallery: {
     selectedPersonIds: new Set(),
     matchMode: "any",
     sourceFolderId: "",
     parentFolder: "",
-    matchedOnly: false,
+    matchFilter: "all", // "all" | "matched" | "unmatched"
     search: "",
     page: 1,
-    pageSize: 60,
+    pageSize: 100, // 50 | 100 | 200 | "all"
     total: 0,
     totalPages: 1,
     photos: [],
     parentFolders: [],
+    renderJobId: 0,
   },
   sort: {
     selectedPersonIds: new Set(),
+    initialized: false,
     lastDestDir: "",
+    status: { running: false, phase: "idle" },
+    pollTimer: null,
   },
   modal: {
     editingPersonId: null,
-    pendingFiles: [], // File objects waiting to upload
+    pendingFiles: [],
   },
   lightbox: {
     open: false,
@@ -35,6 +45,14 @@ const state = {
     photoDetail: null,
   },
   pollTimer: null,
+};
+
+// Reusable crisp SVG icons (consistent 1.8 stroke weight)
+const ICONS = {
+  folder: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`,
+  folderOpen: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>`,
+  crop: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>`,
+  close: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`,
 };
 
 // --- Utilities ---
@@ -52,6 +70,28 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
+function formatNumber(n) {
+  return Number(n || 0).toLocaleString("id-ID");
+}
+
+function formatDuration(seconds, showDecimalUnderMinute = false) {
+  const raw = Math.max(0, Number(seconds || 0));
+  if (raw < 60) {
+    if (showDecimalUnderMinute && raw < 10 && raw > 0) {
+      return `${raw.toFixed(1).replace(".", ",")} dtk`;
+    }
+    return `${Math.round(raw)} dtk`;
+  }
+  const totalSec = Math.floor(raw);
+  const hours = Math.floor(totalSec / 3600);
+  const mins = Math.floor((totalSec % 3600) / 60);
+  const secs = totalSec % 60;
+  if (hours > 0) {
+    return `${hours} jam ${mins} mnt ${secs} dtk`;
+  }
+  return secs > 0 ? `${mins} mnt ${secs} dtk` : `${mins} mnt`;
+}
+
 function toast(msg, type = "info") {
   const box = $("toastContainer");
   const el = document.createElement("div");
@@ -60,8 +100,8 @@ function toast(msg, type = "info") {
   box.appendChild(el);
   setTimeout(() => {
     el.style.opacity = "0";
-    el.style.transition = "opacity 0.25s";
-    setTimeout(() => el.remove(), 260);
+    el.style.transition = "opacity 0.22s";
+    setTimeout(() => el.remove(), 240);
   }, 3800);
 }
 
@@ -90,10 +130,21 @@ function thumbUrl(path) {
   return `/media/thumbs/${encodeURIComponent(path)}`;
 }
 
+// --- Mobile Drawer ---
+
+function setSidebarOpen(open) {
+  const sb = $("appSidebar");
+  const scrim = $("sidebarScrim");
+  if (!sb || !scrim) return;
+  sb.classList.toggle("open", open);
+  scrim.classList.toggle("hidden", !open);
+}
+
 // --- Navigation ---
 
 function switchView(viewName) {
   state.view = viewName;
+  setSidebarOpen(false);
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.view === viewName);
   });
@@ -111,6 +162,8 @@ function switchView(viewName) {
     renderSortChecklist();
     loadSortPreview();
     loadSortHistory();
+  } else if (viewName === "settings") {
+    loadModelSettings();
   }
 }
 
@@ -119,20 +172,46 @@ function switchView(viewName) {
 async function refreshStatus() {
   try {
     const data = await api("/api/status");
+    const wasSwitching = Boolean(state.models.switching);
     state.stats = data.stats || {};
     state.models = data.models || {};
+    if (data.server) {
+      state.server = data.server;
+    } else {
+      state.server = { ...state.server, online: true };
+    }
     const wasRunning = state.scan.running;
     state.scan = data.scan || { running: false };
 
     updateStatsUI();
     updateModelStatusUI();
     updateScanUI();
+    updateServerStatusUI();
+
+    if (wasSwitching && !state.models.switching) {
+      if (state.models.error) {
+        toast(`Gagal mengganti model: ${state.models.error}`, "error");
+      } else {
+        toast(`Model AI aktif: ${state.models.profile_name || state.models.backend}`, "success");
+      }
+      await Promise.all([loadPeople(), loadModelSettings()]);
+      if (state.view === "gallery") await loadGallery();
+    } else if (state.view === "settings") {
+      updateSettingsLiveUI();
+    }
+
+    if (data.sort) {
+      applySortStatus(data.sort, false);
+      if (data.sort.running && !state.sort.pollTimer) {
+        scheduleSortPoll(450);
+      }
+    }
 
     if (wasRunning && !state.scan.running) {
-      // Scan just finished — refresh everything!
       await Promise.all([loadPeople(), loadFolders()]);
       if (state.view === "gallery") await loadGallery();
       if (state.view === "sort") await loadSortPreview();
+      if (state.view === "settings") await loadModelSettings();
       if (state.scan.phase === "done") {
         toast(state.scan.message || "Pemindaian selesai!", "success");
       } else if (state.scan.phase === "error") {
@@ -140,13 +219,22 @@ async function refreshStatus() {
       }
     }
 
-    if (state.scan.running || !state.models.ready) {
-      schedulePoll(1000);
+    if (state.scan.running || !state.models.ready || state.models.switching) {
+      schedulePoll(900);
     } else {
       schedulePoll(0);
     }
   } catch (err) {
     console.error("Status error:", err);
+    state.server = { ...state.server, online: false };
+    updateServerStatusUI();
+    const dot = $("modelStatusDot");
+    const desc = $("modelStatusDesc");
+    if (dot && desc) {
+      dot.classList.remove("ready", "loading", "error");
+      dot.classList.add(state.restarting ? "loading" : "error");
+      desc.textContent = state.restarting ? "Menghubungkan ulang..." : "Server Offline";
+    }
   }
 }
 
@@ -162,14 +250,14 @@ function schedulePoll(ms) {
 
 function updateStatsUI() {
   const s = state.stats;
-  $("navBadgePhotos").textContent = s.photos_count ?? 0;
-  $("navBadgePeople").textContent = s.people_count ?? 0;
-  $("navBadgeFolders").textContent = s.source_folders_count ?? 0;
+  $("navBadgePhotos").textContent = formatNumber(s.photos_count ?? 0);
+  $("navBadgePeople").textContent = formatNumber(s.people_count ?? 0);
+  $("navBadgeFolders").textContent = formatNumber(s.source_folders_count ?? 0);
 
-  $("statPhotos").textContent = s.photos_count ?? 0;
-  $("statMatchedPhotos").textContent = s.matched_photos_count ?? 0;
-  $("statFaces").textContent = s.faces_count ?? 0;
-  $("statPeople").textContent = s.people_count ?? 0;
+  $("statPhotos").textContent = formatNumber(s.photos_count ?? 0);
+  $("statMatchedPhotos").textContent = formatNumber(s.matched_photos_count ?? 0);
+  $("statFaces").textContent = formatNumber(s.faces_count ?? 0);
+  $("statPeople").textContent = formatNumber(s.people_count ?? 0);
 
   if (typeof s.similarity_threshold === "number") {
     const slider = $("thresholdSlider");
@@ -220,7 +308,7 @@ function updateScanUI() {
       : "Memindai wajah...";
     $("scanBannerFile").textContent = sc.current_file || sc.message || "";
     $("scanBannerCounts").textContent = sc.total_files > 0
-      ? `${sc.processed_files} / ${sc.total_files} (${pct}%)`
+      ? `${formatNumber(sc.processed_files)} / ${formatNumber(sc.total_files)} (${pct}%)`
       : "...";
     $("scanBannerProgress").style.width = `${pct}%`;
 
@@ -229,13 +317,13 @@ function updateScanUI() {
       ? `Sedang memproses: ${sc.current_file}`
       : sc.message;
     $("scanDetailProgress").style.width = `${pct}%`;
-    $("mProcessed").textContent = sc.processed_files;
-    $("mTotal").textContent = sc.total_files;
-    $("mNew").textContent = sc.new_scanned_files;
-    $("mSkipped").textContent = sc.skipped_files;
-    $("mFaces").textContent = sc.faces_found;
-    $("mMatched").textContent = sc.matched_faces;
-    $("mElapsed").textContent = `${sc.elapsed_seconds || 0}s`;
+    $("mProcessed").textContent = formatNumber(sc.processed_files);
+    $("mTotal").textContent = formatNumber(sc.total_files);
+    $("mNew").textContent = formatNumber(sc.new_scanned_files);
+    $("mSkipped").textContent = formatNumber(sc.skipped_files);
+    $("mFaces").textContent = formatNumber(sc.faces_found);
+    $("mMatched").textContent = formatNumber(sc.matched_faces);
+    $("mElapsed").textContent = formatDuration(sc.elapsed_seconds, true);
   } else {
     banner.classList.add("hidden");
     if (sc.phase === "done" || sc.phase === "cancelled" || sc.phase === "error") {
@@ -247,16 +335,42 @@ function updateScanUI() {
         : "Gagal Memindai";
       $("scanDetailMessage").textContent = sc.message || "";
       $("scanDetailProgress").style.width = sc.phase === "done" ? "100%" : "0%";
-      $("mProcessed").textContent = sc.processed_files;
-      $("mTotal").textContent = sc.total_files;
-      $("mNew").textContent = sc.new_scanned_files;
-      $("mSkipped").textContent = sc.skipped_files;
-      $("mFaces").textContent = sc.faces_found;
-      $("mMatched").textContent = sc.matched_faces;
-      $("mElapsed").textContent = `${sc.elapsed_seconds || 0}s`;
+      $("mProcessed").textContent = formatNumber(sc.processed_files);
+      $("mTotal").textContent = formatNumber(sc.total_files);
+      $("mNew").textContent = formatNumber(sc.new_scanned_files);
+      $("mSkipped").textContent = formatNumber(sc.skipped_files);
+      $("mFaces").textContent = formatNumber(sc.faces_found);
+      $("mMatched").textContent = formatNumber(sc.matched_faces);
+      $("mElapsed").textContent = formatDuration(sc.elapsed_seconds, true);
       $("btnDetailCancelScan").classList.add("hidden");
     } else {
       detail.classList.add("hidden");
+    }
+  }
+
+  const staleWarn = $("scanStaleWarning");
+  if (staleWarn) {
+    if (sc.stale_warning) {
+      staleWarn.textContent = sc.stale_warning;
+      staleWarn.classList.remove("hidden");
+    } else {
+      staleWarn.classList.add("hidden");
+    }
+  }
+
+  const failBox = $("scanFailedBox");
+  const failList = $("scanFailedList");
+  if (failBox && failList) {
+    const fails = sc.failed_file_list || [];
+    if (fails.length > 0) {
+      $("scanFailedCount").textContent = formatNumber(sc.failed_files || fails.length);
+      failList.innerHTML = fails
+        .map((item) => `<li>${escapeHtml(item.file)} &mdash; ${escapeHtml(item.reason)}</li>`)
+        .join("");
+      failBox.classList.remove("hidden");
+    } else {
+      failBox.classList.add("hidden");
+      failList.innerHTML = "";
     }
   }
 
@@ -270,6 +384,10 @@ function updateScanUI() {
 async function loadPeople() {
   const data = await api("/api/people");
   state.people = data.people || [];
+  if (state.stats.people_count == null) {
+    $("statPeople").textContent = formatNumber(state.people.length);
+    $("navBadgePeople").textContent = formatNumber(state.people.length);
+  }
   renderGalleryPeopleStrip();
   renderPeopleGrid();
   renderSortChecklist();
@@ -278,12 +396,14 @@ async function loadPeople() {
 function renderGalleryPeopleStrip() {
   const strip = $("galleryPeopleStrip");
   const wrapper = $("galleryPeopleStripWrapper");
+  const note = $("peopleSelectedNote");
   if (!state.people.length) {
     wrapper.classList.remove("hidden");
     strip.innerHTML = `<div class="empty-inline">Belum ada orang terdaftar. Klik <strong>Daftarkan Orang</strong> di kanan atas untuk menambahkan 1&ndash;5 foto bahan wajah.</div>`;
     $("matchModeToggle").classList.add("hidden");
     $("btnClearPeopleFilter").classList.add("hidden");
     $("btnSortFilteredPeople").classList.add("hidden");
+    if (note) note.classList.add("hidden");
     return;
   }
 
@@ -291,15 +411,21 @@ function renderGalleryPeopleStrip() {
   $("matchModeToggle").classList.toggle("hidden", sel.size < 2);
   $("btnClearPeopleFilter").classList.toggle("hidden", sel.size === 0);
   $("btnSortFilteredPeople").classList.toggle("hidden", sel.size === 0);
+  if (note) {
+    note.classList.toggle("hidden", sel.size === 0);
+    note.textContent = `${sel.size} dipilih`;
+  }
 
   strip.innerHTML = state.people
     .map((p) => {
       const isSelected = sel.has(p.id);
       return `
-        <button class="person-bubble ${isSelected ? "selected" : ""}" data-person-id="${p.id}" title="${escapeHtml(p.name)}${p.role ? " — " + escapeHtml(p.role) : ""}">
-          <img class="person-bubble-avatar" src="${avatarUrl(p.avatar_path)}" alt="${escapeHtml(p.name)}" />
-          <span class="person-bubble-name">${escapeHtml(p.name)}</span>
-          <span class="person-bubble-count">${p.photo_count} foto</span>
+        <button type="button" class="person-bubble ${isSelected ? "selected" : ""}" data-person-id="${p.id}" aria-pressed="${isSelected}" title="${escapeHtml(p.name)} (${formatNumber(p.photo_count)} foto)">
+          <img class="person-bubble-avatar" src="${avatarUrl(p.avatar_path)}" alt="${escapeHtml(p.name)}" decoding="async" />
+          <span class="person-bubble-meta">
+            <span class="person-bubble-name">${escapeHtml(p.name)}</span>
+            <span class="person-bubble-count">${formatNumber(p.photo_count)} foto</span>
+          </span>
         </button>
       `;
     })
@@ -328,7 +454,7 @@ function renderPeopleGrid() {
         <h3>Belum Ada Orang Terdaftar</h3>
         <p>Mulai dengan mendaftarkan orang yang ingin Anda cari fotonya. Berikan 1 sampai 5 foto bahan wajah yang jelas agar AI lokal dapat mengenalinya secara akurat.</p>
         <div class="empty-actions">
-          <button class="btn btn-primary" onclick="openPersonModal(null)">+ Daftarkan Orang Pertama</button>
+          <button type="button" class="btn btn-primary" onclick="openPersonModal(null)">Daftarkan Orang Pertama</button>
         </div>
       </div>
     `;
@@ -340,19 +466,18 @@ function renderPeopleGrid() {
       const refThumbs = (p.references || [])
         .map(
           (r) =>
-            `<img class="person-ref-mini" src="${avatarUrl(r.face_crop_path)}" title="${escapeHtml(r.original_filename)} (deteksi ${Math.round((r.det_score || 0) * 100)}%)" />`
+            `<img class="person-ref-mini" src="${avatarUrl(r.face_crop_path)}" alt="Bahan ${escapeHtml(p.name)}" title="${escapeHtml(r.original_filename)} (deteksi ${Math.round((r.det_score || 0) * 100)}%)" loading="lazy" />`
         )
         .join("");
 
       return `
         <div class="person-card">
           <div class="person-card-top">
-            <img class="person-avatar-lg" src="${avatarUrl(p.avatar_path)}" alt="${escapeHtml(p.name)}" />
+            <img class="person-avatar-lg" src="${avatarUrl(p.avatar_path)}" alt="${escapeHtml(p.name)}" loading="lazy" />
             <div class="person-card-info">
               <h3>${escapeHtml(p.name)}</h3>
-              <div class="person-role">${p.role ? escapeHtml(p.role) : "Tanpa keterangan jabatan"}</div>
               <div class="person-stats-row">
-                <span class="badge-pill">${p.photo_count} foto cocok</span>
+                <span class="badge-pill">${formatNumber(p.photo_count)} foto cocok</span>
                 <span class="badge-pill neutral">${p.ref_count}/5 bahan</span>
               </div>
             </div>
@@ -361,10 +486,10 @@ function renderPeopleGrid() {
           <div class="person-ref-strip">${refThumbs}</div>
 
           <div class="person-card-actions">
-            <button class="btn btn-sm btn-primary" data-act="view" data-id="${p.id}">Lihat Foto</button>
-            <button class="btn btn-sm btn-secondary" data-act="sort" data-id="${p.id}">Sortir</button>
-            <button class="btn btn-sm btn-secondary" data-act="edit" data-id="${p.id}">Kelola Bahan</button>
-            <button class="btn btn-sm btn-danger-outline" data-act="delete" data-id="${p.id}">Hapus</button>
+            <button type="button" class="btn btn-sm btn-primary" data-act="view" data-id="${p.id}">Lihat Foto</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-act="sort" data-id="${p.id}">Sortir</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-act="edit" data-id="${p.id}">Kelola Bahan</button>
+            <button type="button" class="btn btn-sm btn-danger-outline" data-act="delete" data-id="${p.id}">Hapus</button>
           </div>
         </div>
       `;
@@ -418,7 +543,6 @@ function openPersonModal(personId = null) {
     if (!person) return;
     $("personModalTitle").textContent = `Kelola Orang: ${person.name}`;
     $("pmName").value = person.name;
-    $("pmRole").value = person.role || "";
     $("pmExistingRefsSection").classList.remove("hidden");
     renderExistingRefsInModal(person);
     const remain = Math.max(0, 5 - (person.references?.length || 0));
@@ -428,7 +552,6 @@ function openPersonModal(personId = null) {
   } else {
     $("personModalTitle").textContent = "Daftarkan Orang Baru";
     $("pmName").value = "";
-    $("pmRole").value = "";
     $("pmExistingRefsSection").classList.add("hidden");
     $("pmUploadSection").classList.remove("hidden");
     $("pmUploadLabel").textContent = "Upload Foto Bahan Wajah (1 – 5 foto)";
@@ -455,13 +578,13 @@ function renderExistingRefsInModal(person) {
     .map(
       (r) => `
       <div class="ref-thumb-item clickable">
-        <img src="${avatarUrl(r.face_crop_path)}?t=${Date.now()}" title="Klik untuk crop ulang: ${escapeHtml(r.original_filename)}" data-crop-existing-ref="${r.id}" data-ref-image="${escapeHtml(r.image_path)}" data-ref-name="${escapeHtml(r.original_filename)}" />
+        <img src="${avatarUrl(r.face_crop_path)}?t=${Date.now()}" alt="Foto bahan" title="Klik untuk crop ulang: ${escapeHtml(r.original_filename)}" data-crop-existing-ref="${r.id}" data-ref-image="${escapeHtml(r.image_path)}" data-ref-name="${escapeHtml(r.original_filename)}" />
         ${
           refs.length > 1
-            ? `<button type="button" class="ref-thumb-remove" data-ref-id="${r.id}" title="Hapus foto bahan ini">&times;</button>`
+            ? `<button type="button" class="ref-thumb-remove" data-ref-id="${r.id}" title="Hapus foto bahan ini" aria-label="Hapus foto bahan">${ICONS.close}</button>`
             : ""
         }
-        <button type="button" class="ref-thumb-crop-btn" data-crop-existing-ref="${r.id}" data-ref-image="${escapeHtml(r.image_path)}" data-ref-name="${escapeHtml(r.original_filename)}" title="Potong ulang area wajah">&#9986; Crop</button>
+        <button type="button" class="ref-thumb-crop-btn" data-crop-existing-ref="${r.id}" data-ref-image="${escapeHtml(r.image_path)}" data-ref-name="${escapeHtml(r.original_filename)}" title="Potong ulang area wajah">${ICONS.crop}<span>Crop</span></button>
       </div>
     `
     )
@@ -502,7 +625,7 @@ function addPendingFiles(fileList) {
   for (const f of Array.from(fileList)) {
     if (!f.type.startsWith("image/")) continue;
     if (state.modal.pendingFiles.length >= maxNew) {
-      toast(`Maksimal 5 foto bahan per orang.`, "error");
+      toast("Maksimal 5 foto bahan per orang.", "error");
       break;
     }
     state.modal.pendingFiles.push({
@@ -535,14 +658,16 @@ function renderPendingFilesGrid() {
 
     const img = document.createElement("img");
     img.src = entry.previewUrl;
+    img.alt = entry.file.name;
     img.title = `Klik untuk crop: ${entry.file.name}`;
     img.onclick = () => openCropperForPending(idx);
 
     const rm = document.createElement("button");
     rm.type = "button";
     rm.className = "ref-thumb-remove";
-    rm.innerHTML = "&times;";
+    rm.innerHTML = ICONS.close;
     rm.title = "Hapus foto ini";
+    rm.setAttribute("aria-label", "Hapus foto ini");
     rm.onclick = (e) => {
       e.stopPropagation();
       if (entry.previewUrl) URL.revokeObjectURL(entry.previewUrl);
@@ -553,7 +678,7 @@ function renderPendingFilesGrid() {
     const cropBtn = document.createElement("button");
     cropBtn.type = "button";
     cropBtn.className = "ref-thumb-crop-btn";
-    cropBtn.innerHTML = entry.cropped ? "&#9986; Ubah Crop" : "&#9986; Crop";
+    cropBtn.innerHTML = `${ICONS.crop}<span>${entry.cropped ? "Ubah Crop" : "Crop"}</span>`;
     cropBtn.title = "Potong area wajah pada foto ini";
     cropBtn.onclick = (e) => {
       e.stopPropagation();
@@ -564,7 +689,7 @@ function renderPendingFilesGrid() {
     if (entry.cropped) {
       const badge = document.createElement("span");
       badge.className = "ref-thumb-badge";
-      badge.textContent = "Crop ✓";
+      badge.textContent = "Terpotong";
       item.appendChild(badge);
     }
     item.appendChild(rm);
@@ -577,20 +702,19 @@ function renderPendingFilesGrid() {
 
 const cropper = {
   open: false,
-  mode: "pending", // "pending" | "existing"
+  mode: "pending",
   pendingIndex: -1,
   existingPersonId: null,
   existingRefId: null,
   filename: "foto.jpg",
   sourceUrlToRevoke: null,
   rawImage: null,
-  rotation: 0, // 0, 90, 180, 270
-  workCanvas: null, // rotated full-res image offscreen canvas
-  aspect: "1:1", // "1:1" | "free"
-  scale: 1, // displayCanvas / workCanvas ratio
-  // Crop box in displayCanvas coordinates
+  rotation: 0,
+  workCanvas: null,
+  aspect: "1:1",
+  scale: 1,
   box: { x: 0, y: 0, w: 100, h: 100 },
-  drag: null, // { type, startX, startY, origBox }
+  drag: null,
 };
 
 function openCropperForPending(index) {
@@ -762,22 +886,19 @@ function drawCropper() {
   const ch = canvas.height;
   const { x, y, w, h } = cropper.box;
 
-  // 1. Draw full image
   ctx.clearRect(0, 0, cw, ch);
   ctx.drawImage(wc, 0, 0, cw, ch);
 
-  // 2. Dim outside crop box
   ctx.save();
-  ctx.fillStyle = "rgba(2, 6, 23, 0.58)";
+  ctx.fillStyle = "rgba(10, 12, 16, 0.62)";
   ctx.beginPath();
   ctx.rect(0, 0, cw, ch);
   ctx.rect(x, y, w, h);
   ctx.fill("evenodd");
   ctx.restore();
 
-  // 3. Rule-of-thirds + subtle face oval guide inside box
   ctx.save();
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.32)";
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.3)";
   ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.moveTo(x + w / 3, y);
@@ -790,21 +911,18 @@ function drawCropper() {
   ctx.lineTo(x + w, y + (2 * h) / 3);
   ctx.stroke();
 
-  // Subtle dashed oval to help center a face
   ctx.setLineDash([4, 4]);
-  ctx.strokeStyle = "rgba(56, 189, 248, 0.45)";
+  ctx.strokeStyle = "rgba(96, 165, 250, 0.55)";
   ctx.beginPath();
   ctx.ellipse(x + w / 2, y + h * 0.48, w * 0.33, h * 0.40, 0, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 
-  // 4. Crisp border
   ctx.save();
   ctx.strokeStyle = "#ffffff";
   ctx.lineWidth = 2;
   ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
 
-  // 5. Corner & edge handles
   const hs = 10;
   const handles = [
     [x, y],
@@ -816,7 +934,7 @@ function drawCropper() {
     [x, y + h / 2],
     [x + w, y + h / 2],
   ];
-  ctx.fillStyle = "#1a73e8";
+  ctx.fillStyle = "#1d4ed8";
   ctx.strokeStyle = "#ffffff";
   ctx.lineWidth = 2;
   for (const [hx, hy] of handles) {
@@ -838,10 +956,9 @@ function updateCropPreview() {
   const { sx, sy, sw, sh } = getCropSourceRect();
 
   pctx.clearRect(0, 0, prev.width, prev.height);
-  pctx.fillStyle = "#0f172a";
+  pctx.fillStyle = "#0e1115";
   pctx.fillRect(0, 0, prev.width, prev.height);
 
-  // Fit cropped area cleanly into 160x160 preview box
   const fit = Math.min(prev.width / sw, prev.height / sh);
   const dw = sw * fit;
   const dh = sh * fit;
@@ -973,7 +1090,6 @@ function onCropPointerMove(e) {
     return;
   }
 
-  // Resizing from corners or edges
   let left = origBox.x;
   let top = origBox.y;
   let right = origBox.x + origBox.w;
@@ -993,7 +1109,6 @@ function onCropPointerMove(e) {
     else if (type === "e" || type === "w") side = nw;
     else side = Math.max(nw, nh);
 
-    // Clamp square side to available bounds from anchor
     if (type.includes("w")) side = Math.min(side, right);
     else side = Math.min(side, cw - left);
     if (type.includes("n")) side = Math.min(side, bottom);
@@ -1031,7 +1146,6 @@ function exportCroppedFile() {
     if (!wc) return reject(new Error("Gambar belum siap."));
     const { sx, sy, sw, sh } = getCropSourceRect();
 
-    // Cap output size to 1400px max side for sharp face recognition + fast upload
     const maxOut = 1400;
     const outScale = Math.min(1, maxOut / Math.max(sw, sh));
     const ow = Math.max(32, Math.round(sw * outScale));
@@ -1124,7 +1238,6 @@ async function handleSavePerson() {
   errBox.classList.add("hidden");
 
   const name = $("pmName").value.trim();
-  const role = $("pmRole").value.trim();
   const editId = state.modal.editingPersonId;
 
   if (!name) {
@@ -1147,7 +1260,6 @@ async function handleSavePerson() {
     if (!editId) {
       const fd = new FormData();
       fd.append("name", name);
-      fd.append("role", role);
       for (const entry of state.modal.pendingFiles) {
         fd.append("files", entry.file);
       }
@@ -1161,7 +1273,7 @@ async function handleSavePerson() {
       await api(`/api/people/${editId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, role }),
+        body: JSON.stringify({ name, role: "" }),
       });
 
       if (state.modal.pendingFiles.length > 0) {
@@ -1172,7 +1284,7 @@ async function handleSavePerson() {
         const res = await api(`/api/people/${editId}/references`, { method: "POST", body: fd });
         toast(`Data disimpan & ${res.added.length} foto bahan ditambahkan.`, "success");
       } else {
-        toast("Perubahan nama/jabatan disimpan.", "success");
+        toast("Perubahan nama disimpan.", "success");
       }
     }
 
@@ -1194,6 +1306,9 @@ async function handleSavePerson() {
 async function loadFolders() {
   const data = await api("/api/folders");
   state.folders = data.folders || [];
+  if (state.stats.source_folders_count == null) {
+    $("navBadgeFolders").textContent = formatNumber(state.folders.length);
+  }
   renderSourceFoldersList();
   populateSourceFolderSelects();
 }
@@ -1201,7 +1316,7 @@ async function loadFolders() {
 function populateSourceFolderSelects() {
   const opts = `<option value="">Semua Folder Sumber</option>` +
     state.folders
-      .map((f) => `<option value="${f.id}">${escapeHtml(f.name)} (${f.photo_count} foto)</option>`)
+      .map((f) => `<option value="${f.id}">${escapeHtml(f.name)} (${formatNumber(f.photo_count)} foto)</option>`)
       .join("");
 
   const gSel = $("filterSourceFolder");
@@ -1221,7 +1336,7 @@ function renderSourceFoldersList() {
     container.innerHTML = `
       <div class="empty-state">
         <h3>Belum Ada Folder Dokumentasi</h3>
-        <p>Klik <strong>Pilih Folder...</strong> di atas untuk menambahkan folder yang berisi foto-foto kegiatan instansi Anda.</p>
+        <p>Klik <strong>Pilih Folder...</strong> di atas untuk menambahkan folder yang berisi koleksi foto Anda.</p>
       </div>
     `;
     return;
@@ -1233,22 +1348,23 @@ function renderSourceFoldersList() {
       <div class="folder-item">
         <div class="folder-item-left">
           <div class="folder-item-title">
-            <span>&#128193; ${escapeHtml(f.name)}</span>
-            ${!f.exists ? `<span class="badge-pill" style="background:#fce8e6;color:#c5221f;">Folder Tidak Ditemukan</span>` : ""}
+            <span class="folder-group-icon">${ICONS.folder}</span>
+            <span>${escapeHtml(f.name)}</span>
+            ${!f.exists ? `<span class="badge-pill danger">Folder Tidak Ditemukan</span>` : ""}
           </div>
           <div class="folder-item-path">${escapeHtml(f.path)}</div>
           <div class="folder-item-stats">
-            <span><strong>${f.photo_count}</strong> foto terindeks</span>
-            <span><strong>${f.face_count}</strong> wajah terdeteksi</span>
-            <span><strong>${f.matched_photo_count}</strong> foto cocok</span>
+            <span><strong>${formatNumber(f.photo_count)}</strong> foto terindeks</span>
+            <span><strong>${formatNumber(f.face_count)}</strong> wajah terdeteksi</span>
+            <span><strong>${formatNumber(f.matched_photo_count)}</strong> foto cocok</span>
             <span>Terakhir dipindai: ${f.last_scanned_at ? escapeHtml(f.last_scanned_at) : "Belum pernah"}</span>
           </div>
         </div>
         <div class="folder-item-actions">
-          <button class="btn btn-sm btn-primary" data-fact="scan" data-id="${f.id}">Pindai</button>
-          <button class="btn btn-sm btn-secondary" data-fact="rescan" data-id="${f.id}" title="Pindai ulang semua foto dari awal">Pindai Ulang</button>
-          <button class="btn btn-sm btn-secondary" data-fact="open" data-path="${escapeHtml(f.path)}">Buka</button>
-          <button class="btn btn-sm btn-danger-outline" data-fact="delete" data-id="${f.id}">Hapus</button>
+          <button type="button" class="btn btn-sm btn-primary" data-fact="scan" data-id="${f.id}">Pindai</button>
+          <button type="button" class="btn btn-sm btn-secondary" data-fact="rescan" data-id="${f.id}" title="Pindai ulang semua foto dari awal">Pindai Ulang</button>
+          <button type="button" class="btn btn-sm btn-secondary" data-fact="open" data-path="${escapeHtml(f.path)}">Buka</button>
+          <button type="button" class="btn btn-sm btn-danger-outline" data-fact="delete" data-id="${f.id}">Hapus</button>
         </div>
       </div>
     `
@@ -1351,6 +1467,32 @@ async function cancelScan() {
 
 // --- Gallery ---
 
+function renderGallerySkeleton() {
+  const container = $("galleryContainer");
+  let cards = "";
+  for (let i = 0; i < 12; i++) {
+    cards += `<div class="skeleton-card" aria-hidden="true"></div>`;
+  }
+  container.innerHTML = `<div class="skeleton-grid">${cards}</div>`;
+}
+
+function updateGalleryCountLabel() {
+  const g = state.gallery;
+  const label = $("galleryCountLabel");
+  if (!g.total) {
+    label.textContent = "0 foto";
+    return;
+  }
+  if (g.pageSize === "all") {
+    label.textContent = `Semua ${formatNumber(g.total)}`;
+    return;
+  }
+  const size = Number(g.pageSize) || 100;
+  const start = (g.page - 1) * size + 1;
+  const end = Math.min(g.total, start + g.photos.length - 1);
+  label.textContent = `${formatNumber(start)}\u2013${formatNumber(end)} dari ${formatNumber(g.total)}`;
+}
+
 async function loadGallery() {
   const g = state.gallery;
   const params = new URLSearchParams();
@@ -1360,49 +1502,113 @@ async function loadGallery() {
   }
   if (g.sourceFolderId) params.set("source_folder_id", g.sourceFolderId);
   if (g.parentFolder) params.set("parent_folder", g.parentFolder);
-  if (g.matchedOnly) params.set("matched_only", "true");
+  if (g.matchFilter && g.matchFilter !== "all") params.set("match_filter", g.matchFilter);
   if (g.search.trim()) params.set("search", g.search.trim());
-  params.set("page", String(g.page));
-  params.set("page_size", String(g.pageSize));
+
+  const isAll = g.pageSize === "all";
+  params.set("page", isAll ? "1" : String(g.page));
+  params.set("page_size", isAll ? "0" : String(g.pageSize));
+  if (isAll) params.set("show_all", "true");
+
+  // Show skeleton only if fetch takes longer than 140ms (avoids flicker on fast local SQLite)
+  let skelTimer = setTimeout(() => {
+    renderGallerySkeleton();
+  }, 140);
 
   try {
     const data = await api(`/api/photos?${params.toString()}`);
+    clearTimeout(skelTimer);
+
     g.photos = data.photos || [];
     g.total = data.total || 0;
     g.totalPages = data.total_pages || 1;
     g.parentFolders = data.parent_folders || [];
 
-    // Update parent folder dropdown
+    const hasNoFilter =
+      g.selectedPersonIds.size === 0 &&
+      !g.sourceFolderId &&
+      !g.parentFolder &&
+      g.matchFilter === "all" &&
+      !g.search.trim();
+    if (hasNoFilter && state.stats.photos_count == null) {
+      $("statPhotos").textContent = formatNumber(g.total);
+      $("navBadgePhotos").textContent = formatNumber(g.total);
+    }
+
     const pfSel = $("filterParentFolder");
     const prevPf = g.parentFolder;
     pfSel.innerHTML =
-      `<option value="">Semua Subfolder Kegiatan (${g.parentFolders.length})</option>` +
+      `<option value="">Semua Subfolder (${formatNumber(g.parentFolders.length)})</option>` +
       g.parentFolders
-        .map((pf) => `<option value="${escapeHtml(pf.name)}">${escapeHtml(pf.name)} (${pf.count})</option>`)
+        .map((pf) => `<option value="${escapeHtml(pf.name)}">${escapeHtml(pf.name)} (${formatNumber(pf.count)})</option>`)
         .join("");
     pfSel.value = prevPf;
 
-    $("galleryCountLabel").textContent = `${g.total} foto ditemukan`;
-    renderGalleryGrid();
+    updateGalleryCountLabel();
     renderPagination();
+    renderGalleryGrid();
   } catch (err) {
+    clearTimeout(skelTimer);
     toast(err.message, "error");
   }
+}
+
+function buildPhotoCardHtml(photo, idx) {
+  const badges = (photo.matched_people || [])
+    .slice(0, 3)
+    .map(
+      (mp) =>
+        `<span class="face-pill ${mp.is_manual ? "manual" : ""}" title="${mp.is_manual ? "Terverifikasi manual" : "Kecocokan AI"}">${escapeHtml(mp.person_name)}</span>`
+    )
+    .join("");
+  const extra = (photo.matched_people || []).length > 3
+    ? `<span class="face-pill extra">+${photo.matched_people.length - 3}</span>`
+    : "";
+  const imgSrc = photo.thumb_path
+    ? thumbUrl(photo.thumb_path)
+    : `/api/photos/${photo.id}/image`;
+  return `
+    <div class="photo-card" tabindex="0" role="button" data-photo-index="${idx}" aria-label="Buka foto ${escapeHtml(photo.filename)}">
+      <img src="${imgSrc}" loading="lazy" decoding="async" alt="${escapeHtml(photo.filename)}" />
+      <div class="photo-card-overlay">
+        <div class="photo-people-badges">${badges}${extra}</div>
+        <div class="photo-card-name" title="${escapeHtml(photo.filename)}">${escapeHtml(photo.filename)}</div>
+      </div>
+    </div>
+  `;
+}
+
+function createFolderGroupElement(folderName, entries) {
+  const groupEl = document.createElement("div");
+  groupEl.className = "folder-group";
+  groupEl.innerHTML = `
+    <div class="folder-group-header">
+      <div class="folder-group-title-wrap">
+        <span class="folder-group-icon">${ICONS.folderOpen}</span>
+        <span class="folder-group-title">${escapeHtml(folderName)}</span>
+      </div>
+      <span class="folder-group-count">${formatNumber(entries.length)} foto</span>
+    </div>
+    <div class="photo-grid">${entries.map(({ photo, idx }) => buildPhotoCardHtml(photo, idx)).join("")}</div>
+  `;
+  return groupEl;
 }
 
 function renderGalleryGrid() {
   const container = $("galleryContainer");
   const photos = state.gallery.photos;
+  const jobId = ++state.gallery.renderJobId;
+  container.classList.toggle("large-mode", state.gallery.pageSize === "all" && photos.length > 250);
 
   if (!photos.length) {
     if ((state.stats.photos_count || 0) === 0) {
       container.innerHTML = `
         <div class="empty-state">
-          <h3>Selamat Datang di FindFace Lokal!</h3>
+          <h3>Selamat Datang di FindFace Lokal</h3>
           <p>Langkah cepat: (1) Daftarkan 1&ndash;5 foto bahan untuk orang yang dicari, lalu (2) Tambahkan folder dokumentasi foto dan klik Pindai.</p>
           <div class="empty-actions">
-            <button class="btn btn-primary" onclick="openPersonModal(null)">1. Daftarkan Orang</button>
-            <button class="btn btn-secondary" onclick="switchView('scan')">2. Tambah Folder Foto</button>
+            <button type="button" class="btn btn-primary" onclick="openPersonModal(null)">1. Daftarkan Orang</button>
+            <button type="button" class="btn btn-secondary" onclick="switchView('scan')">2. Tambah Folder Foto</button>
           </div>
         </div>
       `;
@@ -1417,68 +1623,61 @@ function renderGalleryGrid() {
     return;
   }
 
-  // Group photos by parent_folder_name (nama folder sumber kegiatan)
-  const groups = new Map();
+  // Group photos by parent_folder_name
+  const groups = [];
+  const groupMap = new Map();
   photos.forEach((photo, idx) => {
     const key = photo.parent_folder_name || "Lainnya";
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push({ photo, idx });
+    if (!groupMap.has(key)) {
+      const bucket = { folderName: key, entries: [] };
+      groupMap.set(key, bucket);
+      groups.push(bucket);
+    }
+    groupMap.get(key).entries.push({ photo, idx });
   });
 
-  let html = "";
-  for (const [folderName, entries] of groups.entries()) {
-    html += `
-      <div class="folder-group">
-        <div class="folder-group-header">
-          <span class="folder-group-title">&#128194; ${escapeHtml(folderName)}</span>
-          <span class="folder-group-count">${entries.length} foto</span>
-        </div>
-        <div class="photo-grid">
-          ${entries
-            .map(({ photo, idx }) => {
-              const badges = (photo.matched_people || [])
-                .slice(0, 3)
-                .map((mp) => `<span class="face-pill">${escapeHtml(mp.person_name)}</span>`)
-                .join("");
-              const extra = (photo.matched_people || []).length > 3
-                ? `<span class="face-pill">+${photo.matched_people.length - 3}</span>`
-                : "";
-              const imgSrc = photo.thumb_path
-                ? thumbUrl(photo.thumb_path)
-                : `/api/photos/${photo.id}/image`;
-              return `
-                <div class="photo-card" data-photo-index="${idx}">
-                  <img src="${imgSrc}" loading="lazy" alt="${escapeHtml(photo.filename)}" />
-                  <div class="photo-card-overlay">
-                    <div class="photo-people-badges">${badges}${extra}</div>
-                    <div class="photo-card-name" title="${escapeHtml(photo.filename)}">${escapeHtml(photo.filename)}</div>
-                  </div>
-                </div>
-              `;
-            })
-            .join("")}
-        </div>
-      </div>
-    `;
+  container.innerHTML = "";
+
+  // Progressive chunked rendering so "Tampilkan semua" (thousands of photos) stays silky smooth
+  const INITIAL_CARD_BUDGET = 160;
+  const FRAME_CARD_BUDGET = 220;
+  let groupCursor = 0;
+
+  function appendChunk(cardBudget) {
+    if (state.gallery.renderJobId !== jobId) return;
+    const frag = document.createDocumentFragment();
+    let renderedCards = 0;
+
+    while (groupCursor < groups.length && (renderedCards === 0 || renderedCards < cardBudget)) {
+      const gItem = groups[groupCursor++];
+      frag.appendChild(createFolderGroupElement(gItem.folderName, gItem.entries));
+      renderedCards += gItem.entries.length;
+    }
+
+    container.appendChild(frag);
+    if (groupCursor < groups.length) {
+      requestAnimationFrame(() => appendChunk(FRAME_CARD_BUDGET));
+    }
   }
 
-  container.innerHTML = html;
-  container.querySelectorAll(".photo-card").forEach((card) => {
-    card.addEventListener("click", () => {
-      openLightbox(Number(card.dataset.photoIndex));
-    });
-  });
+  appendChunk(INITIAL_CARD_BUDGET);
 }
 
 function renderPagination() {
   const g = state.gallery;
   const bar = $("galleryPagination");
-  if (g.totalPages <= 1) {
+  const isAll = g.pageSize === "all";
+  if (isAll || g.totalPages <= 1) {
     bar.classList.add("hidden");
     return;
   }
   bar.classList.remove("hidden");
-  $("pageIndicator").textContent = `Halaman ${g.page} / ${g.totalPages}`;
+  const jumpInput = $("pageJumpInput");
+  if (jumpInput) {
+    jumpInput.max = String(g.totalPages);
+    jumpInput.value = String(g.page);
+  }
+  $("pageIndicator").textContent = `/ ${formatNumber(g.totalPages)}`;
   $("btnPrevPage").disabled = g.page <= 1;
   $("btnNextPage").disabled = g.page >= g.totalPages;
 }
@@ -1489,6 +1688,7 @@ async function openLightbox(index) {
   if (index < 0 || index >= state.gallery.photos.length) return;
   state.lightbox.open = true;
   state.lightbox.currentIndex = index;
+  $("lbPhotoCounter").textContent = `${formatNumber(index + 1)} / ${formatNumber(state.gallery.photos.length)}`;
   $("lightboxModal").classList.remove("hidden");
   await loadLightboxPhoto(state.gallery.photos[index].id);
 }
@@ -1496,7 +1696,7 @@ async function openLightbox(index) {
 function closeLightbox() {
   state.lightbox.open = false;
   $("lightboxModal").classList.add("hidden");
-  $("lbImage").src = "";
+  $("lbImage").src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
   $("lbBoxesLayer").innerHTML = "";
 }
 
@@ -1521,6 +1721,33 @@ async function loadLightboxPhoto(photoId) {
   }
 }
 
+function highlightLightboxFace(faceId, active) {
+  const idStr = String(faceId);
+  const box = $("lbBoxesLayer").querySelector(`.face-box[data-face-id="${idStr}"]`);
+  const card = $("lbFacesList").querySelector(`.lb-face-card[data-face-id="${idStr}"]`);
+  if (box) box.classList.toggle("active", active);
+  if (card) card.classList.toggle("active", active);
+}
+
+function focusLightboxFaceCard(faceId) {
+  const idStr = String(faceId);
+  $("lbBoxesLayer").querySelectorAll(".face-box.selected").forEach((el) => el.classList.remove("selected"));
+  $("lbFacesList").querySelectorAll(".lb-face-card.selected").forEach((el) => el.classList.remove("selected"));
+
+  const box = $("lbBoxesLayer").querySelector(`.face-box[data-face-id="${idStr}"]`);
+  const card = $("lbFacesList").querySelector(`.lb-face-card[data-face-id="${idStr}"]`);
+  if (box) box.classList.add("selected");
+  if (card) {
+    card.classList.add("selected");
+    card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    const regInput = card.querySelector(`input[data-face-reg-input="${idStr}"]`);
+    if (regInput) {
+      regInput.focus();
+      regInput.select();
+    }
+  }
+}
+
 function renderLightboxBoxes() {
   const layer = $("lbBoxesLayer");
   const show = $("lbShowBoxes").checked;
@@ -1539,12 +1766,24 @@ function renderLightboxBoxes() {
         : `Wajah #${i + 1}`;
       return `
         <div class="face-box ${matched ? "matched" : ""}"
+             data-face-id="${f.id}"
+             title="${matched ? escapeHtml(f.person_name) : `Klik untuk mendaftarkan Wajah #${i + 1}`}"
              style="left:${(f.bbox_x * 100).toFixed(2)}%;top:${(f.bbox_y * 100).toFixed(2)}%;width:${(f.bbox_w * 100).toFixed(2)}%;height:${(f.bbox_h * 100).toFixed(2)}%;">
           <div class="face-box-label">${label}</div>
         </div>
       `;
     })
     .join("");
+
+  layer.querySelectorAll(".face-box").forEach((boxEl) => {
+    const fid = boxEl.dataset.faceId;
+    boxEl.addEventListener("mouseenter", () => highlightLightboxFace(fid, true));
+    boxEl.addEventListener("mouseleave", () => highlightLightboxFace(fid, false));
+    boxEl.addEventListener("click", (e) => {
+      e.stopPropagation();
+      focusLightboxFaceCard(fid);
+    });
+  });
 }
 
 function renderLightboxFacesList() {
@@ -1556,43 +1795,164 @@ function renderLightboxFacesList() {
   }
 
   const personOptions =
-    `<option value="">-- Tandai sebagai orang... --</option>` +
+    `<option value="">-- Pilih orang terdaftar --</option>` +
     state.people.map((pe) => `<option value="${pe.id}">${escapeHtml(pe.name)}</option>`).join("");
 
   list.innerHTML = p.faces
     .map((f, idx) => {
       const matched = f.matched_person_id != null;
       const simPct = Math.round((f.similarity || 0) * 100);
+      const refCount = Number(f.person_ref_count ?? 0);
+      const canAddRef = matched && refCount < 5;
       return `
-        <div class="lb-face-card ${matched ? "matched" : ""}">
-          <div class="lb-face-head">
-            <span class="lb-face-name">${matched ? escapeHtml(f.person_name) : `Wajah #${idx + 1} (Belum dikenal)`}</span>
-            ${matched ? `<span class="lb-face-sim">${f.manual_person_id ? "Manual" : `${simPct}% cocok`}</span>` : ""}
+        <div class="lb-face-card ${matched ? "matched" : ""}" data-face-id="${f.id}">
+          <div class="lb-face-top">
+            <img class="lb-face-thumb" src="/api/faces/${f.id}/crop" alt="Wajah #${idx + 1}" loading="lazy" />
+            <div class="lb-face-info">
+              <div class="lb-face-head">
+                <span class="lb-face-name">${matched ? escapeHtml(f.person_name) : `Wajah #${idx + 1}`}</span>
+                ${
+                  matched
+                    ? `<span class="lb-face-sim">${f.manual_person_id ? "Manual" : `${simPct}% cocok`}</span>`
+                    : `<span class="lb-face-status-unknown">Belum dikenal</span>`
+                }
+              </div>
+              ${
+                matched
+                  ? `
+                    <div class="lb-face-actions">
+                      ${
+                        canAddRef
+                          ? `<button type="button" class="btn btn-xs btn-secondary" data-face-addref="${f.id}" title="Tambahkan wajah ini sebagai foto bahan (${refCount}/5)">+ Jadikan Bahan</button>`
+                          : ""
+                      }
+                      <button type="button" class="btn btn-xs btn-danger-outline" data-face-reject="${f.id}">Bukan Orang Ini</button>
+                    </div>
+                  `
+                  : ""
+              }
+            </div>
           </div>
-          <div class="lb-face-actions">
-            ${
-              matched
-                ? `<button class="btn btn-xs btn-danger-outline" data-face-reject="${f.id}">Bukan Orang Ini</button>`
-                : `
-                  <select class="select-input" data-face-select="${f.id}">${personOptions}</select>
-                  <button class="btn btn-xs btn-primary" data-face-assign="${f.id}">Tandai</button>
-                `
-            }
-          </div>
+          ${
+            !matched
+              ? `
+                <div class="lb-face-register-box">
+                  <div class="lb-face-sublabel">Daftarkan langsung sebagai orang baru</div>
+                  <div class="lb-face-actions">
+                    <input type="text" class="text-input lb-register-input" data-face-reg-input="${f.id}" placeholder="Ketik nama orang..." />
+                    <button type="button" class="btn btn-xs btn-primary" data-face-register="${f.id}">Daftarkan</button>
+                  </div>
+                </div>
+                ${
+                  state.people.length
+                    ? `
+                      <div class="lb-face-assign-box">
+                        <div class="lb-face-sublabel">Atau tandai ke orang terdaftar</div>
+                        <div class="lb-face-actions">
+                          <select class="select-input" data-face-select="${f.id}">${personOptions}</select>
+                          <button type="button" class="btn btn-xs btn-secondary" data-face-assign="${f.id}">Tandai</button>
+                        </div>
+                        <label class="lb-mini-check">
+                          <input type="checkbox" data-face-asref="${f.id}" checked />
+                          <span>Simpan juga sebagai foto bahan wajah</span>
+                        </label>
+                      </div>
+                    `
+                    : ""
+                }
+              `
+              : ""
+          }
         </div>
       `;
     })
     .join("");
+
+  list.querySelectorAll(".lb-face-card").forEach((cardEl) => {
+    const fid = cardEl.dataset.faceId;
+    cardEl.addEventListener("mouseenter", () => highlightLightboxFace(fid, true));
+    cardEl.addEventListener("mouseleave", () => highlightLightboxFace(fid, false));
+  });
+
+  list.querySelectorAll("button[data-face-register]").forEach((btn) => {
+    const fid = btn.dataset.faceRegister;
+    const input = list.querySelector(`input[data-face-reg-input="${fid}"]`);
+
+    const submitRegister = async () => {
+      const name = (input?.value || "").trim();
+      if (!name) {
+        toast("Ketik nama orang terlebih dahulu.", "error");
+        input?.focus();
+        return;
+      }
+      btn.disabled = true;
+      const origText = btn.textContent;
+      btn.textContent = "Menyimpan...";
+      try {
+        const res = await api(`/api/faces/${fid}/register`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ name }),
+        });
+        state.lightbox.photoDetail = res.photo;
+        await Promise.all([loadPeople(), loadGallery(), refreshStatus()]);
+        renderLightboxBoxes();
+        renderLightboxFacesList();
+        const photoCnt = res.person?.photo_count ?? 1;
+        toast(
+          `"${res.person.name}" berhasil didaftarkan langsung! (${formatNumber(photoCnt)} foto cocok ditemukan)`,
+          "success"
+        );
+      } catch (err) {
+        toast(err.message, "error");
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
+    };
+
+    btn.addEventListener("click", submitRegister);
+    input?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submitRegister();
+      }
+    });
+  });
+
+  list.querySelectorAll("button[data-face-addref]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const fid = btn.dataset.faceAddref;
+      btn.disabled = true;
+      try {
+        const res = await api(`/api/faces/${fid}/add-reference`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        });
+        state.lightbox.photoDetail = res.photo;
+        await Promise.all([loadPeople(), loadGallery(), refreshStatus()]);
+        renderLightboxBoxes();
+        renderLightboxFacesList();
+        toast(
+          `Wajah ditambahkan ke foto bahan "${res.person.name}" (${res.person.ref_count}/5).`,
+          "success"
+        );
+      } catch (err) {
+        toast(err.message, "error");
+        btn.disabled = false;
+      }
+    });
+  });
 
   list.querySelectorAll("button[data-face-reject]").forEach((btn) => {
     btn.addEventListener("click", async () => {
       try {
         const res = await api(`/api/faces/${btn.dataset.faceReject}/reject`, { method: "POST" });
         state.lightbox.photoDetail = res.photo;
+        await Promise.all([loadPeople(), loadGallery(), refreshStatus()]);
         renderLightboxBoxes();
         renderLightboxFacesList();
         toast("Kecocokan ditolak. Foto ini tidak akan ikut tersortir ke orang tersebut.", "success");
-        await Promise.all([loadPeople(), loadGallery(), refreshStatus()]);
       } catch (err) {
         toast(err.message, "error");
       }
@@ -1603,24 +1963,33 @@ function renderLightboxFacesList() {
     btn.addEventListener("click", async () => {
       const fid = btn.dataset.faceAssign;
       const sel = list.querySelector(`select[data-face-select="${fid}"]`);
+      const asRefCb = list.querySelector(`input[data-face-asref="${fid}"]`);
       const pid = sel?.value ? Number(sel.value) : null;
+      const addAsRef = Boolean(asRefCb?.checked);
       if (!pid) {
         toast("Pilih nama orang terlebih dahulu.", "error");
         return;
       }
+      btn.disabled = true;
       try {
         const res = await api(`/api/faces/${fid}/assign`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ person_id: pid }),
+          body: JSON.stringify({ person_id: pid, add_as_reference: addAsRef }),
         });
         state.lightbox.photoDetail = res.photo;
+        await Promise.all([loadPeople(), loadGallery(), refreshStatus()]);
         renderLightboxBoxes();
         renderLightboxFacesList();
-        toast("Wajah berhasil ditandai secara manual.", "success");
-        await Promise.all([loadPeople(), loadGallery(), refreshStatus()]);
+        toast(
+          res.reference_added
+            ? "Wajah ditandai & disimpan sebagai foto bahan tambahan!"
+            : "Wajah berhasil ditandai secara manual.",
+          "success"
+        );
       } catch (err) {
         toast(err.message, "error");
+        btn.disabled = false;
       }
     });
   });
@@ -1635,8 +2004,8 @@ function renderSortChecklist() {
     return;
   }
 
-  // Default select all people who have matched photos if none selected yet
-  if (state.sort.selectedPersonIds.size === 0) {
+  if (!state.sort.initialized) {
+    state.sort.initialized = true;
     state.people.forEach((p) => {
       if (p.photo_count > 0) state.sort.selectedPersonIds.add(p.id);
     });
@@ -1648,10 +2017,10 @@ function renderSortChecklist() {
       return `
         <label class="check-person-item ${checked ? "checked" : ""}">
           <input type="checkbox" value="${p.id}" ${checked ? "checked" : ""} />
-          <img class="check-person-avatar" src="${avatarUrl(p.avatar_path)}" alt="" />
+          <img class="check-person-avatar" src="${avatarUrl(p.avatar_path)}" alt="" loading="lazy" />
           <div class="check-person-meta">
             <div class="check-person-name">${escapeHtml(p.name)}</div>
-            <div class="check-person-cnt">${p.photo_count} foto ditemukan</div>
+            <div class="check-person-cnt">${formatNumber(p.photo_count)} foto ditemukan</div>
           </div>
         </label>
       `;
@@ -1694,7 +2063,7 @@ async function loadSortPreview() {
       }),
     });
 
-    summary.textContent = `${data.total_files} foto · ${data.total_folders} subfolder`;
+    summary.textContent = `${formatNumber(data.total_files)} foto · ${formatNumber(data.total_folders)} subfolder`;
 
     if (!data.breakdown || !data.breakdown.length) {
       tree.innerHTML = `<div class="empty-inline">Belum ada foto yang cocok untuk orang yang dipilih.</div>`;
@@ -1706,16 +2075,17 @@ async function loadSortPreview() {
         (b) => `
         <div class="tree-person">
           <div class="tree-person-head">
-            <span>&#128193; ${escapeHtml(b.folder_name)}</span>
-            <span class="badge-pill">${b.photo_count} foto</span>
+            <span class="folder-group-icon">${ICONS.folder}</span>
+            <span>${escapeHtml(b.folder_name)}</span>
+            <span class="badge-pill">${formatNumber(b.photo_count)} foto</span>
           </div>
           <div class="tree-subfolders">
             ${b.subfolders
               .map(
                 (sf) => `
                 <div class="tree-subfolder">
-                  <span>&#128194; ${escapeHtml(sf.name)}</span>
-                  <strong>${sf.count} foto</strong>
+                  <span class="tree-subfolder-name">${ICONS.folderOpen}<span>${escapeHtml(sf.name)}</span></span>
+                  <strong>${formatNumber(sf.count)} foto</strong>
                 </div>
               `
               )
@@ -1727,6 +2097,147 @@ async function loadSortPreview() {
       .join("");
   } catch (err) {
     tree.innerHTML = `<div class="alert-error">${escapeHtml(err.message)}</div>`;
+  }
+}
+
+function scheduleSortPoll(ms) {
+  if (state.sort.pollTimer) {
+    clearTimeout(state.sort.pollTimer);
+    state.sort.pollTimer = null;
+  }
+  if (ms > 0) {
+    state.sort.pollTimer = setTimeout(pollSortStatus, ms);
+  }
+}
+
+async function pollSortStatus() {
+  state.sort.pollTimer = null;
+  try {
+    const data = await api("/api/sort/status");
+    applySortStatus(data.sort || { running: false, phase: "idle" }, true);
+  } catch (err) {
+    console.error("Sort status error:", err);
+    if (state.sort.status?.running) {
+      scheduleSortPoll(1000);
+    }
+  }
+}
+
+function applySortStatus(st, allowFinishNotice = true) {
+  const prevRunning = Boolean(state.sort.status?.running);
+  state.sort.status = st || { running: false, phase: "idle" };
+
+  const banner = $("globalSortBanner");
+  const card = $("sortProgressCard");
+  const btnExec = $("btnExecuteSort");
+  const bar = $("sortProgressBar");
+  const bannerBar = $("sortBannerProgress");
+  const resCard = $("sortResultCard");
+
+  const isMove = st.mode === "move";
+  const actionGerund = isMove ? "Memindahkan" : "Menyalin";
+  const pct = st.total_files > 0
+    ? Math.min(100, Math.round((st.processed_files / st.total_files) * 100))
+    : 0;
+
+  if (st.running) {
+    banner.classList.remove("hidden");
+    card.classList.remove("hidden");
+    resCard.classList.add("hidden");
+    btnExec.disabled = true;
+    btnExec.textContent = st.total_files > 0
+      ? `Sedang menyortir (${pct}%)...`
+      : "Menyiapkan sortir...";
+
+    const isPreparing = st.phase === "preparing" || st.total_files === 0;
+    const titleText = isPreparing
+      ? "Menyiapkan daftar foto..."
+      : `${actionGerund} foto ke folder...`;
+
+    $("sortBannerTitle").textContent = titleText;
+    $("sortBannerFile").textContent = st.current_file || st.message || "";
+    $("sortBannerCounts").textContent = st.total_files > 0
+      ? `${formatNumber(st.processed_files)} / ${formatNumber(st.total_files)} (${pct}%)`
+      : "...";
+    bannerBar.classList.toggle("indeterminate", isPreparing);
+    bannerBar.style.width = isPreparing ? "35%" : `${pct}%`;
+
+    $("sortProgressSpinner").classList.remove("hidden");
+    $("btnCancelSort").classList.remove("hidden");
+    $("sortProgressPhase").textContent = titleText;
+    $("sortProgressPct").textContent = isPreparing ? "..." : `${pct}%`;
+    $("sortProgressFile").textContent = st.current_file
+      ? `File aktif: ${st.current_file}`
+      : (st.message || "Menyiapkan daftar foto...");
+    bar.classList.toggle("indeterminate", isPreparing);
+    bar.style.width = isPreparing ? "35%" : `${pct}%`;
+
+    $("smProcessed").textContent = formatNumber(st.processed_files);
+    $("smTotal").textContent = formatNumber(st.total_files);
+    $("smCopiedLabel").textContent = isMove ? "Berhasil Dipindah" : "Berhasil Disalin";
+    $("smCopied").textContent = formatNumber(st.copied_count);
+    $("smSkipped").textContent = formatNumber(st.skipped_existing);
+
+    const elapsedStr = formatDuration(st.elapsed_seconds, true);
+    let etaSuffix = "";
+    if (st.processed_files >= 3 && st.total_files > st.processed_files && (st.elapsed_seconds || 0) > 0.5) {
+      const rate = st.processed_files / st.elapsed_seconds;
+      const remainingSec = (st.total_files - st.processed_files) / rate;
+      etaSuffix = ` · Sisa ~${formatDuration(remainingSec)}`;
+    }
+    $("smElapsed").textContent = `${elapsedStr}${etaSuffix}`;
+
+    scheduleSortPoll(450);
+    return;
+  }
+
+  // Not running
+  scheduleSortPoll(0);
+  banner.classList.add("hidden");
+  bannerBar.classList.remove("indeterminate");
+  bar.classList.remove("indeterminate");
+  btnExec.disabled = false;
+  btnExec.textContent = "Mulai Sortir & Buat Folder Sekarang";
+
+  if (prevRunning && allowFinishNotice) {
+    card.classList.add("hidden");
+    if (st.destination_dir) {
+      state.sort.lastDestDir = st.destination_dir;
+    }
+
+    if (st.phase === "done") {
+      resCard.classList.remove("hidden", "cancelled");
+      $("sortResultTitle").textContent = "Sorting Berhasil";
+      const durText = st.elapsed_seconds ? ` (Waktu: ${formatDuration(st.elapsed_seconds, true)})` : "";
+      $("sortResultText").textContent = `${st.message || "Sorting selesai."}${durText}`;
+      $("btnOpenExportFolder").classList.toggle("hidden", !st.destination_dir);
+      const doneWord = isMove ? "dipindahkan" : "disalin";
+      toast(`Sorting selesai dalam ${formatDuration(st.elapsed_seconds, true)}! ${formatNumber(st.copied_count)} foto baru berhasil ${doneWord}.`, "success");
+      loadSortHistory();
+    } else if (st.phase === "cancelled") {
+      resCard.classList.remove("hidden");
+      resCard.classList.add("cancelled");
+      $("sortResultTitle").textContent = "Sorting Dihentikan";
+      const durText = st.elapsed_seconds ? ` (Berjalan: ${formatDuration(st.elapsed_seconds, true)})` : "";
+      $("sortResultText").textContent = `${st.message || "Proses sortir dihentikan."}${durText}`;
+      $("btnOpenExportFolder").classList.toggle("hidden", !st.destination_dir);
+      toast("Proses sortir dihentikan.", "info");
+      loadSortHistory();
+    } else if (st.phase === "error") {
+      toast(st.message || st.error || "Gagal melakukan sorting.", "error");
+    }
+  } else if (st.phase === "idle") {
+    card.classList.add("hidden");
+  }
+}
+
+async function cancelSortNow() {
+  try {
+    const res = await api("/api/sort/cancel", { method: "POST" });
+    if (res.sort) applySortStatus(res.sort, true);
+    toast("Menghentikan proses sortir...", "info");
+  } catch (err) {
+    toast(err.message, "error");
   }
 }
 
@@ -1751,13 +2262,21 @@ async function executeSortNow() {
     }
   }
 
+  // Immediate optimistic UI feedback before fetch even returns
   const btn = $("btnExecuteSort");
   btn.disabled = true;
-  const origLabel = btn.textContent;
-  btn.textContent = "Sedang menyortir foto...";
+  btn.textContent = "Menyiapkan sortir...";
+  $("sortResultCard").classList.add("hidden");
+  const card = $("sortProgressCard");
+  card.classList.remove("hidden");
+  $("sortProgressPhase").textContent = "Menyiapkan daftar foto...";
+  $("sortProgressPct").textContent = "...";
+  $("sortProgressFile").textContent = "Menghubungkan ke folder tujuan...";
+  $("sortProgressBar").classList.add("indeterminate");
+  card.scrollIntoView({ behavior: "smooth", block: "nearest" });
 
   try {
-    const res = await api("/api/sort/execute", {
+    const res = await api("/api/sort/start", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1768,24 +2287,14 @@ async function executeSortNow() {
         use_relative_subpath: useRel,
       }),
     });
-
-    state.sort.lastDestDir = res.destination_dir;
-    const rc = $("sortResultCard");
-    rc.classList.remove("hidden");
-    const actionWord = mode === "move" ? "dipindahkan" : "disalin";
-    $("sortResultText").textContent =
-      `${res.copied_count} foto baru berhasil ${actionWord} ke ${res.total_folders} folder` +
-      (res.skipped_existing ? ` (${res.skipped_existing} sudah ada sebelumnya)` : "") +
-      (res.missing_source ? ` · ${res.missing_source} file sumber tidak ditemukan` : "") +
-      `. Lokasi: ${res.destination_dir}`;
-
-    toast(`Sorting selesai! ${res.copied_count} foto berhasil ${actionWord}.`, "success");
-    await loadSortHistory();
+    state.sort.lastDestDir = destDir;
+    applySortStatus(res.sort, true);
   } catch (err) {
-    toast(err.message, "error");
-  } finally {
+    card.classList.add("hidden");
+    $("sortProgressBar").classList.remove("indeterminate");
     btn.disabled = false;
-    btn.textContent = origLabel;
+    btn.textContent = "Mulai Sortir & Buat Folder Sekarang";
+    toast(err.message, "error");
   }
 }
 
@@ -1804,10 +2313,10 @@ async function loadSortHistory() {
         <div class="history-item">
           <div>
             <div><strong>${escapeHtml(h.people_summary)}</strong></div>
-            <div class="muted">${h.total_files} foto · ${h.total_folders} folder · ${h.mode.toUpperCase()} · ${escapeHtml(h.created_at)}</div>
-            <div class="muted" style="font-family:Consolas,monospace;font-size:11px;">${escapeHtml(h.destination_dir)}</div>
+            <div class="muted">${formatNumber(h.total_files)} foto &middot; ${formatNumber(h.total_folders)} folder &middot; ${escapeHtml(h.mode.toUpperCase())} &middot; ${escapeHtml(h.created_at)}</div>
+            <div class="history-path">${escapeHtml(h.destination_dir)}</div>
           </div>
-          <button class="btn btn-xs btn-secondary" data-open-hist="${escapeHtml(h.destination_dir)}">Buka</button>
+          <button type="button" class="btn btn-xs btn-secondary" data-open-hist="${escapeHtml(h.destination_dir)}">Buka</button>
         </div>
       `
       )
@@ -1831,15 +2340,406 @@ async function loadSortHistory() {
   }
 }
 
+function formatUptime(sec) {
+  const s = Math.max(0, Math.floor(Number(sec || 0)));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const r = s % 60;
+  if (h > 0) return `${h}j ${m}m ${r}d`;
+  if (m > 0) return `${m}m ${r}d`;
+  return `${r}d`;
+}
+
+function updateServerStatusUI() {
+  const sv = state.server || {};
+  const dot = $("serverStatusDot");
+  const pill = $("serverStatusPill");
+  const sub = $("serverStatusSub");
+  if (!dot || !pill || !sub) return;
+
+  dot.classList.remove("ready", "loading", "error");
+  pill.classList.remove("success", "warning", "danger");
+
+  if (state.restarting) {
+    dot.classList.add("loading");
+    pill.classList.add("warning");
+    pill.textContent = "Restarting...";
+    sub.textContent = "Server sedang dimulai ulang, menunggu kembali online...";
+  } else if (sv.online) {
+    dot.classList.add("ready");
+    pill.classList.add("success");
+    pill.textContent = "Online";
+    sub.textContent = sv.started_at
+      ? `Aktif sejak ${sv.started_at} · Python ${sv.python_version || ""}`
+      : "Terhubung ke server lokal";
+  } else {
+    dot.classList.add("error");
+    pill.classList.add("danger");
+    pill.textContent = "Offline";
+    sub.textContent = "Server lokal tidak merespons. Jalankan start.bat untuk menyalakan kembali.";
+  }
+
+  $("srvUrl").textContent = sv.url ? sv.url.replace(/^https?:\/\//, "") : "127.0.0.1:8000";
+  $("srvPid").textContent = sv.pid ? `#${sv.pid}` : "-";
+  $("srvUptime").textContent = sv.online ? formatUptime(sv.uptime_seconds) : "-";
+  $("srvDbSize").textContent = sv.db_size_mb != null ? `${sv.db_size_mb} MB` : "-";
+  $("srvModelsSize").textContent = sv.models_size_mb != null ? `${sv.models_size_mb} MB` : "-";
+}
+
+async function refreshServerStatusOnly() {
+  try {
+    const data = await api("/api/system/server");
+    state.server = data.server || { online: true };
+    updateServerStatusUI();
+    return true;
+  } catch (_) {
+    state.server = { ...state.server, online: false };
+    updateServerStatusUI();
+    return false;
+  }
+}
+
+async function restartServerNow() {
+  if (!confirm("Restart server lokal FindFace sekarang? Koneksi akan terputus sebentar (~3–5 detik) lalu tersambung otomatis.")) {
+    return;
+  }
+  const btn = $("btnServerRestart");
+  const prevPid = state.server?.pid;
+  btn.disabled = true;
+  state.restarting = true;
+  updateServerStatusUI();
+
+  try {
+    await api("/api/system/restart", { method: "POST" });
+    toast("Server sedang di-restart. Menunggu kembali online...", "info");
+  } catch (err) {
+    state.restarting = false;
+    btn.disabled = false;
+    updateServerStatusUI();
+    toast(err.message, "error");
+    return;
+  }
+
+  // Wait briefly then poll until the restarted server responds (up to 30 seconds)
+  let attempts = 0;
+  const maxAttempts = 30;
+  const checkBackOnline = async () => {
+    attempts++;
+    try {
+      const data = await api("/api/system/server");
+      const newSv = data.server;
+      if (newSv && newSv.online && (!prevPid || newSv.pid !== prevPid || attempts >= 4)) {
+        state.restarting = false;
+        state.server = newSv;
+        btn.disabled = false;
+        updateServerStatusUI();
+        toast("Server berhasil di-restart dan kembali online!", "success");
+        await Promise.all([refreshStatus(), loadModelSettings(), loadPeople(), loadFolders()]);
+        return;
+      }
+    } catch (_) {
+      // Expected while server is restarting
+    }
+    if (attempts < maxAttempts) {
+      setTimeout(checkBackOnline, 1000);
+    } else {
+      state.restarting = false;
+      state.server = { ...state.server, online: false };
+      btn.disabled = false;
+      updateServerStatusUI();
+      toast("Server belum merespons setelah restart. Jalankan start.bat jika jendela terminal tertutup.", "error");
+    }
+  };
+
+  setTimeout(checkBackOnline, 1600);
+}
+
+async function shutdownServerNow() {
+  if (!confirm("Matikan server lokal FindFace? Untuk menyalakan kembali nanti, jalankan file start.bat.")) {
+    return;
+  }
+  try {
+    await api("/api/system/shutdown", { method: "POST" });
+    state.server = { ...state.server, online: false };
+    updateServerStatusUI();
+    const dot = $("modelStatusDot");
+    const desc = $("modelStatusDesc");
+    if (dot && desc) {
+      dot.classList.remove("ready", "loading", "error");
+      dot.classList.add("error");
+      desc.textContent = "Server Dimatikan";
+    }
+    toast("Server lokal telah dimatikan.", "info");
+  } catch (err) {
+    toast(err.message, "error");
+  }
+}
+
+// --- Settings & Multi-Model Management ---
+
+async function loadModelSettings() {
+  try {
+    const [data] = await Promise.all([
+      api("/api/settings/models"),
+      refreshServerStatusOnly(),
+    ]);
+    state.modelSettings.profiles = data.profiles || [];
+    state.modelSettings.autoScanOnStartup = Boolean(data.auto_scan_on_startup);
+    if (data.status) {
+      state.models = data.status;
+      updateModelStatusUI();
+    }
+    const chkStartup = $("chkAutoScanStartup");
+    if (chkStartup) chkStartup.checked = state.modelSettings.autoScanOnStartup;
+    renderModelProfilesGrid();
+    updateSettingsLiveUI();
+  } catch (err) {
+    console.error("Load model settings error:", err);
+  }
+}
+
+function updateSettingsLiveUI() {
+  const m = state.models || {};
+  const swCard = $("modelSwitchCard");
+  if (swCard) {
+    swCard.classList.toggle("hidden", !m.switching);
+    if (m.switching) {
+      const pct = Number(m.download_progress || 0);
+      $("modelSwitchPct").textContent = pct > 0 ? `${pct}%` : "...";
+      $("modelSwitchMsg").textContent = m.message || "Memuat model AI...";
+      const bar = $("modelSwitchBar");
+      bar.classList.toggle("indeterminate", pct === 0);
+      bar.style.width = pct > 0 ? `${pct}%` : "35%";
+    }
+  }
+
+  const rescanBanner = $("modelRescanBanner");
+  if (rescanBanner) {
+    const showRescan = Boolean(m.needs_rescan && !m.switching && !state.scan.running);
+    rescanBanner.classList.toggle("hidden", !showRescan);
+    if (showRescan) {
+      const activeName = m.profile_name || m.profile_id || "-";
+      const idxProf = state.modelSettings.profiles.find((p) => p.id === m.indexed_profile_id);
+      const indexedName = idxProf ? idxProf.name : (m.indexed_profile_id || "-");
+      $("modelRescanText").textContent =
+        `Engine aktif (${activeName}) berbeda dengan engine yang memindai galeri saat ini (${indexedName}). ` +
+        `Jalankan Pindai Ulang sekali agar seluruh foto memakai vektor wajah dari ${activeName}.`;
+    }
+  }
+
+  const sysActive = $("sysActiveModel");
+  const sysIndexed = $("sysIndexedModel");
+  const sysThreads = $("sysCpuThreads");
+  if (sysActive) sysActive.textContent = m.profile_name || m.backend || "-";
+  if (sysIndexed) {
+    const idxProf = state.modelSettings.profiles.find((p) => p.id === m.indexed_profile_id);
+    sysIndexed.textContent = idxProf ? idxProf.name : (m.indexed_profile_id || "-");
+  }
+  if (sysThreads) sysThreads.textContent = m.cpu_threads ? `${m.cpu_threads} thread` : "-";
+}
+
+function renderModelProfilesGrid() {
+  const grid = $("modelProfilesGrid");
+  if (!grid) return;
+  const profiles = state.modelSettings.profiles || [];
+  const isBusy = Boolean(state.models.switching || state.scan.running);
+
+  grid.innerHTML = profiles
+    .map((p) => {
+      const isActive = p.active;
+      const isRec = p.id === "buffalo_l";
+      return `
+        <div class="model-card ${isActive ? "active" : ""}">
+          <div class="model-card-head">
+            <div class="model-card-title">${escapeHtml(p.name)}</div>
+            <div class="model-card-badges">
+              ${isActive ? `<span class="badge-pill success">Aktif</span>` : ""}
+              ${p.indexed && !isActive ? `<span class="badge-pill neutral">Indeks Saat Ini</span>` : ""}
+              <span class="badge-pill ${isRec ? "" : "neutral"}">${escapeHtml(p.badge)}</span>
+            </div>
+          </div>
+          <p class="model-card-desc">${escapeHtml(p.description)}</p>
+          <div class="model-specs">
+            <div class="model-spec-row">
+              <span class="model-spec-lbl">Detektor</span>
+              <span class="model-spec-val">${escapeHtml(p.detector_label)}</span>
+            </div>
+            <div class="model-spec-row">
+              <span class="model-spec-lbl">Pengenal (${p.embedding_dim}D)</span>
+              <span class="model-spec-val">${escapeHtml(p.recognizer_label)}</span>
+            </div>
+            <div class="model-spec-row">
+              <span class="model-spec-lbl">Kecepatan CPU</span>
+              <span class="model-spec-val">${escapeHtml(p.speed_label)}</span>
+            </div>
+            <div class="model-spec-row">
+              <span class="model-spec-lbl">Akurasi</span>
+              <span class="model-spec-val">${escapeHtml(p.accuracy_label)}</span>
+            </div>
+          </div>
+          <div class="model-card-foot">
+            <span class="model-local-status ${p.downloaded ? "ready" : ""}">
+              ${p.downloaded ? "Siap Offline (Terunduh)" : `Unduh sekali (~${p.download_size_mb} MB)`}
+            </span>
+            <button type="button"
+                    class="btn btn-sm ${isActive ? "btn-secondary" : isRec ? "btn-primary" : "btn-secondary"}"
+                    data-switch-model="${escapeHtml(p.id)}"
+                    ${isActive || isBusy ? "disabled" : ""}>
+              ${isActive ? "Sedang Aktif" : state.models.switching ? "Memproses..." : "Aktifkan Model"}
+            </button>
+          </div>
+        </div>
+      `;
+    })
+    .join("");
+
+  grid.querySelectorAll("button[data-switch-model]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const pid = btn.dataset.switchModel;
+      const prof = profiles.find((x) => x.id === pid);
+      const autoRescan = Boolean($("chkAutoRescanOnSwitch")?.checked);
+      if (!prof) return;
+      if (!prof.downloaded) {
+        if (!confirm(`Unduh dan aktifkan "${prof.name}" (~${prof.download_size_mb} MB, hanya diunduh sekali lalu 100% offline)?`)) {
+          return;
+        }
+      }
+      try {
+        const res = await api("/api/settings/model", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ profile_id: pid, auto_rescan: autoRescan }),
+        });
+        state.models = res.status || { switching: true, ready: false };
+        updateModelStatusUI();
+        renderModelProfilesGrid();
+        updateSettingsLiveUI();
+        schedulePoll(600);
+        toast(`Memuat engine ${prof.name}...`, "info");
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+  });
+}
+
 // --- Event Listeners & Init ---
 
 function bindEvents() {
+  // Mobile drawer
+  $("btnOpenSidebar")?.addEventListener("click", () => setSidebarOpen(true));
+  $("btnCloseSidebar")?.addEventListener("click", () => setSidebarOpen(false));
+  $("sidebarScrim")?.addEventListener("click", () => setSidebarOpen(false));
+
   // Sidebar navigation
   document.querySelectorAll(".nav-item").forEach((btn) => {
     btn.addEventListener("click", () => switchView(btn.dataset.view));
   });
+  $("modelStatusBox")?.addEventListener("click", () => switchView("settings"));
+
+  // Settings view events
+  $("chkAutoScanStartup")?.addEventListener("change", async (e) => {
+    const enabled = Boolean(e.target.checked);
+    try {
+      await api("/api/settings/preferences", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ auto_scan_on_startup: enabled }),
+      });
+      state.modelSettings.autoScanOnStartup = enabled;
+      toast(
+        enabled
+          ? "Pindai otomatis saat server menyala diaktifkan."
+          : "Pindai otomatis saat server menyala dinonaktifkan.",
+        "success"
+      );
+    } catch (err) {
+      toast(err.message, "error");
+      e.target.checked = !enabled;
+    }
+  });
+
+  $("btnSettingsRescanNow")?.addEventListener("click", async () => {
+    if (!state.folders.length) {
+      switchView("scan");
+      toast("Belum ada folder sumber yang terdaftar.", "info");
+      return;
+    }
+    if (!confirm("Pindai ulang semua folder dengan engine AI baru? Foto asli tidak akan diubah, hanya indeks wajah di database yang diperbarui.")) {
+      return;
+    }
+    switchView("scan");
+    await startScan(null, true);
+  });
+
+  // Server control actions
+  $("btnServerRefresh")?.addEventListener("click", async () => {
+    const ok = await refreshServerStatusOnly();
+    toast(ok ? "Server lokal online & sehat." : "Server lokal tidak merespons.", ok ? "success" : "error");
+  });
+  $("btnServerRestart")?.addEventListener("click", restartServerNow);
+  $("btnServerShutdown")?.addEventListener("click", shutdownServerNow);
+  $("btnDbOptimize")?.addEventListener("click", async () => {
+    const btn = $("btnDbOptimize");
+    btn.disabled = true;
+    const orig = btn.textContent;
+    btn.textContent = "Mengoptimasi...";
+    try {
+      const res = await api("/api/system/optimize", { method: "POST" });
+      if (res.server) {
+        state.server = res.server;
+        updateServerStatusUI();
+      }
+      const r = res.result || {};
+      const removed = (r.removed_thumbs || 0) + (r.removed_faces || 0) + (r.removed_previews || 0);
+      toast(
+        `Optimasi selesai! ${formatNumber(removed)} file cache yatim dihapus (${r.freed_cache_mb || 0} MB), DB kini ${r.db_after_mb} MB.`,
+        "success"
+      );
+    } catch (err) {
+      toast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      btn.textContent = orig;
+    }
+  });
+
+  $("btnDbBackup")?.addEventListener("click", () => {
+    toast("Menyiapkan unduhan backup (.zip)...", "info");
+    window.location.href = "/api/system/backup";
+  });
+
+  document.querySelectorAll("button[data-open-appdir]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        await api(`/api/system/open-app-dir?target=${encodeURIComponent(btn.dataset.openAppdir)}`, {
+          method: "POST",
+        });
+      } catch (err) {
+        toast(err.message, "error");
+      }
+    });
+  });
 
   // Topbar actions
+  $("btnTopRefresh").addEventListener("click", async () => {
+    const btn = $("btnTopRefresh");
+    btn.disabled = true;
+    try {
+      await Promise.all([refreshStatus(), loadPeople(), loadFolders()]);
+      if (state.view === "gallery") await loadGallery();
+      else if (state.view === "sort") {
+        await Promise.all([loadSortPreview(), loadSortHistory()]);
+      } else if (state.view === "settings") {
+        await loadModelSettings();
+      }
+      toast("Data aplikasi berhasil diperbarui.", "success");
+    } catch (err) {
+      toast(err.message || "Gagal memuat ulang data.", "error");
+    } finally {
+      btn.disabled = false;
+    }
+  });
   $("btnTopAddPerson").addEventListener("click", () => openPersonModal(null));
   $("btnPeopleAddNew").addEventListener("click", () => openPersonModal(null));
   $("btnTopQuickScan").addEventListener("click", () => {
@@ -1853,21 +2753,24 @@ function bindEvents() {
 
   // Search
   let searchTimer = null;
-  $("globalSearchInput").addEventListener("input", (e) => {
+  const searchInput = $("globalSearchInput");
+  searchInput.addEventListener("input", (e) => {
     const v = e.target.value;
     $("btnClearSearch").classList.toggle("hidden", !v);
+    $("searchKbdHint")?.classList.toggle("hidden", Boolean(v));
     state.gallery.search = v;
     state.gallery.page = 1;
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
       if (state.view !== "gallery") switchView("gallery");
       else loadGallery();
-    }, 260);
+    }, 240);
   });
 
   $("btnClearSearch").addEventListener("click", () => {
-    $("globalSearchInput").value = "";
+    searchInput.value = "";
     $("btnClearSearch").classList.add("hidden");
+    $("searchKbdHint")?.classList.remove("hidden");
     state.gallery.search = "";
     state.gallery.page = 1;
     loadGallery();
@@ -1889,7 +2792,7 @@ function bindEvents() {
         body: JSON.stringify({ threshold: th }),
       });
       toast(
-        `Akurasi diatur ke ${Math.round(th * 100)}%. ${res.rematch.matched_faces} wajah cocok ditemukan.`,
+        `Akurasi diatur ke ${Math.round(th * 100)}%. ${formatNumber(res.rematch.matched_faces)} wajah cocok ditemukan.`,
         "success"
       );
       await Promise.all([loadPeople(), loadFolders(), refreshStatus()]);
@@ -1938,17 +2841,47 @@ function bindEvents() {
     loadGallery();
   });
 
-  $("filterMatchedOnly").addEventListener("change", (e) => {
-    state.gallery.matchedOnly = e.target.checked;
+  $("filterMatchStatus").addEventListener("change", (e) => {
+    state.gallery.matchFilter = e.target.value || "all";
     state.gallery.page = 1;
     loadGallery();
   });
+
+  // People strip scroll arrows
+  $("btnPeopleScrollLeft")?.addEventListener("click", () => {
+    const strip = $("galleryPeopleStrip");
+    if (strip) strip.scrollBy({ left: -340, behavior: "smooth" });
+  });
+  $("btnPeopleScrollRight")?.addEventListener("click", () => {
+    const strip = $("galleryPeopleStrip");
+    if (strip) strip.scrollBy({ left: 340, behavior: "smooth" });
+  });
+
+  // Page size selector (50 / 100 / 200 / Tampilkan semua)
+  document.querySelectorAll("#pageSizeToggle .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const raw = btn.dataset.size;
+      const nextSize = raw === "all" ? "all" : Number(raw);
+      if (state.gallery.pageSize === nextSize) return;
+      document.querySelectorAll("#pageSizeToggle .seg-btn").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.gallery.pageSize = nextSize;
+      state.gallery.page = 1;
+      loadGallery();
+    });
+  });
+
+  // Top pagination buttons
+  const scrollTopAfterPage = () => {
+    const reduced = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
+  };
 
   $("btnPrevPage").addEventListener("click", () => {
     if (state.gallery.page > 1) {
       state.gallery.page--;
       loadGallery();
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      scrollTopAfterPage();
     }
   });
 
@@ -1956,7 +2889,51 @@ function bindEvents() {
     if (state.gallery.page < state.gallery.totalPages) {
       state.gallery.page++;
       loadGallery();
-      window.scrollTo({ top: 0, behavior: "smooth" });
+      scrollTopAfterPage();
+    }
+  });
+
+  // Direct page jump input
+  const jumpInput = $("pageJumpInput");
+  const commitPageJump = () => {
+    if (!jumpInput) return;
+    let target = parseInt(jumpInput.value, 10);
+    if (Number.isNaN(target)) {
+      jumpInput.value = String(state.gallery.page);
+      return;
+    }
+    target = Math.max(1, Math.min(state.gallery.totalPages, target));
+    jumpInput.value = String(target);
+    if (target !== state.gallery.page) {
+      state.gallery.page = target;
+      loadGallery();
+      scrollTopAfterPage();
+    }
+  };
+  jumpInput?.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      commitPageJump();
+      jumpInput.blur();
+    }
+  });
+  jumpInput?.addEventListener("blur", commitPageJump);
+
+  // Event delegation on gallery container (works seamlessly with progressive chunked rendering)
+  const galleryContainer = $("galleryContainer");
+  galleryContainer.addEventListener("click", (e) => {
+    const card = e.target.closest(".photo-card");
+    if (card) {
+      openLightbox(Number(card.dataset.photoIndex));
+    }
+  });
+  galleryContainer.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      const card = e.target.closest(".photo-card");
+      if (card) {
+        e.preventDefault();
+        openLightbox(Number(card.dataset.photoIndex));
+      }
     }
   });
 
@@ -1976,7 +2953,7 @@ function bindEvents() {
   $("btnScanRematch").addEventListener("click", async () => {
     try {
       const res = await api("/api/scan/rematch", { method: "POST" });
-      toast(`Pencocokan ulang selesai! ${res.rematch.matched_faces} wajah cocok.`, "success");
+      toast(`Pencocokan ulang selesai! ${formatNumber(res.rematch.matched_faces)} wajah cocok.`, "success");
       await Promise.all([loadPeople(), loadFolders(), refreshStatus()]);
     } catch (err) {
       toast(err.message, "error");
@@ -1985,12 +2962,14 @@ function bindEvents() {
 
   // Sort view
   $("btnSortSelectAll").addEventListener("click", () => {
+    state.sort.initialized = true;
     state.people.forEach((p) => state.sort.selectedPersonIds.add(p.id));
     renderSortChecklist();
     loadSortPreview();
   });
 
   $("btnSortSelectNone").addEventListener("click", () => {
+    state.sort.initialized = true;
     state.sort.selectedPersonIds.clear();
     renderSortChecklist();
     loadSortPreview();
@@ -2002,6 +2981,8 @@ function bindEvents() {
   $("sortSourceFolderFilter").addEventListener("change", loadSortPreview);
   $("sortUseRelativeSubpath").addEventListener("change", loadSortPreview);
   $("btnExecuteSort").addEventListener("click", executeSortNow);
+  $("btnCancelSort").addEventListener("click", cancelSortNow);
+  $("btnBannerCancelSort").addEventListener("click", cancelSortNow);
 
   $("btnOpenExportFolder").addEventListener("click", async () => {
     const dir = state.sort.lastDestDir || $("inputExportDestDir").value.trim();
@@ -2065,6 +3046,12 @@ function bindEvents() {
   const dz = $("pmDropzone");
   const fi = $("pmFileInput");
   dz.addEventListener("click", () => fi.click());
+  dz.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      fi.click();
+    }
+  });
   fi.addEventListener("change", (e) => {
     addPendingFiles(e.target.files);
     fi.value = "";
@@ -2108,13 +3095,33 @@ function bindEvents() {
   });
 
   document.addEventListener("keydown", (e) => {
+    const tag = (document.activeElement?.tagName || "").toUpperCase();
+    const isEditing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
+
+    if (e.key === "/" && !isEditing && !state.lightbox.open && !cropper.open && $("personModal").classList.contains("hidden")) {
+      e.preventDefault();
+      searchInput.focus();
+      return;
+    }
+
     if (cropper.open) {
       if (e.key === "Escape") closeCropper();
       return;
     }
+    if (!$("personModal").classList.contains("hidden")) {
+      if (e.key === "Escape") {
+        clearPendingFiles();
+        $("personModal").classList.add("hidden");
+      }
+      return;
+    }
     if (!state.lightbox.open) return;
-    if (e.key === "Escape") closeLightbox();
-    else if (e.key === "ArrowLeft" && state.lightbox.currentIndex > 0) {
+    if (e.key === "Escape") {
+      closeLightbox();
+      return;
+    }
+    if (isEditing) return;
+    if (e.key === "ArrowLeft" && state.lightbox.currentIndex > 0) {
       openLightbox(state.lightbox.currentIndex - 1);
     } else if (
       e.key === "ArrowRight" &&
@@ -2127,8 +3134,7 @@ function bindEvents() {
 
 async function initApp() {
   bindEvents();
-  await Promise.all([refreshStatus(), loadPeople(), loadFolders()]);
-  await loadGallery();
+  await Promise.all([loadGallery(), loadPeople(), loadFolders(), refreshStatus()]);
 }
 
 window.openPersonModal = openPersonModal;

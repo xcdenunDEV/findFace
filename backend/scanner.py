@@ -12,6 +12,7 @@ from .database import (
     embedding_to_blob,
     extract_main_folder_name,
     get_similarity_threshold,
+    set_setting,
 )
 from .face_engine import (
     build_reference_index,
@@ -43,6 +44,22 @@ def _make_thumb_filename(file_path: str, mtime: float) -> str:
     return f"{h}.jpg"
 
 
+def _bbox_iou(a: tuple, b: tuple) -> float:
+    """Compute Intersection-over-Union between two normalized (x, y, w, h) boxes."""
+    ax1, ay1, aw, ah = a
+    bx1, by1, bw, bh = b
+    ax2, ay2 = ax1 + aw, ay1 + ah
+    bx2, by2 = bx1 + bw, by1 + bh
+    ix1, iy1 = max(ax1, bx1), max(ay1, by1)
+    ix2, iy2 = min(ax2, bx2), min(ay2, by2)
+    iw, ih = max(0.0, ix2 - ix1), max(0.0, iy2 - iy1)
+    inter = iw * ih
+    if inter <= 0.0:
+        return 0.0
+    union = aw * ah + bw * bh - inter
+    return inter / union if union > 0.0 else 0.0
+
+
 class ScanManager:
     """Background folder scanner with live progress, incremental skip, and cancel support."""
 
@@ -61,6 +78,9 @@ class ScanManager:
             "skipped_files": 0,
             "new_scanned_files": 0,
             "failed_files": 0,
+            "failed_file_list": [],
+            "preserved_manual_tags": 0,
+            "stale_warning": "",
             "faces_found": 0,
             "matched_faces": 0,
             "current_file": "",
@@ -73,6 +93,7 @@ class ScanManager:
     def get_status(self) -> Dict[str, Any]:
         with self._lock:
             snap = dict(self._state)
+            snap["failed_file_list"] = list(self._state.get("failed_file_list", []))
             if snap["running"] and snap["started_at"]:
                 snap["elapsed_seconds"] = round(time.time() - snap["started_at"], 1)
             return snap
@@ -118,6 +139,9 @@ class ScanManager:
                     "skipped_files": 0,
                     "new_scanned_files": 0,
                     "failed_files": 0,
+                    "failed_file_list": [],
+                    "preserved_manual_tags": 0,
+                    "stale_warning": "",
                     "faces_found": 0,
                     "matched_faces": 0,
                     "current_file": "",
@@ -196,10 +220,14 @@ class ScanManager:
                         stat = img_path.stat()
                         f_size = stat.st_size
                         f_mtime = stat.st_mtime
-                    except OSError:
+                    except OSError as os_err:
                         with self._lock:
                             self._state["processed_files"] += 1
                             self._state["failed_files"] += 1
+                            if len(self._state["failed_file_list"]) < 50:
+                                self._state["failed_file_list"].append(
+                                    {"file": f"{img_path.parent.name}\\{img_path.name}", "reason": str(os_err)}
+                                )
                         continue
 
                     existing = existing_map.get(norm_str)
@@ -270,25 +298,92 @@ class ScanManager:
                             ).fetchone()
                             photo_id = int(photo_row["id"])
 
+                            # Snapshot existing manual tags & rejected matches BEFORE deleting faces
+                            old_faces_rows = cur.execute(
+                                """
+                                SELECT id, bbox_x, bbox_y, bbox_w, bbox_h, manual_person_id
+                                FROM detected_faces
+                                WHERE photo_id = ?
+                                """,
+                                (photo_id,),
+                            ).fetchall()
+                            preserved_annotations = []
+                            for of in old_faces_rows:
+                                old_fid = int(of["id"])
+                                rej_pids = {
+                                    int(r[0])
+                                    for r in cur.execute(
+                                        "SELECT person_id FROM rejected_matches WHERE face_id = ?",
+                                        (old_fid,),
+                                    ).fetchall()
+                                }
+                                if of["manual_person_id"] is not None or rej_pids:
+                                    preserved_annotations.append(
+                                        {
+                                            "bbox": (
+                                                float(of["bbox_x"]),
+                                                float(of["bbox_y"]),
+                                                float(of["bbox_w"]),
+                                                float(of["bbox_h"]),
+                                            ),
+                                            "manual_person_id": int(of["manual_person_id"])
+                                            if of["manual_person_id"] is not None
+                                            else None,
+                                            "rejected": rej_pids,
+                                            "used": False,
+                                        }
+                                    )
+
                             # Replace previously detected faces for this photo on rescan
                             cur.execute("DELETE FROM detected_faces WHERE photo_id = ?", (photo_id,))
 
+                            restored_in_photo = 0
                             for face in detected:
                                 emb = face["embedding"]
                                 blob, dim = embedding_to_blob(emb)
-                                matched_pid, sim = match_embedding_against_index(
-                                    emb, ref_pids, ref_matrix, threshold
-                                )
+                                nx, ny, nw, nh = face["bbox_norm"]
+                                new_bbox = (nx, ny, nw, nh)
+
+                                # Match against preserved manual/rejected annotations via bbox IoU >= 0.40
+                                best_ann = None
+                                best_iou = 0.0
+                                for ann in preserved_annotations:
+                                    if ann["used"]:
+                                        continue
+                                    iou = _bbox_iou(ann["bbox"], new_bbox)
+                                    if iou >= 0.40 and iou > best_iou:
+                                        best_iou = iou
+                                        best_ann = ann
+
+                                manual_pid = None
+                                rej_set = None
+                                if best_ann is not None:
+                                    best_ann["used"] = True
+                                    manual_pid = best_ann["manual_person_id"]
+                                    rej_set = best_ann["rejected"] or None
+
+                                if manual_pid is not None:
+                                    matched_pid = manual_pid
+                                    sim = 1.0
+                                    restored_in_photo += 1
+                                else:
+                                    matched_pid, sim = match_embedding_against_index(
+                                        emb,
+                                        ref_pids,
+                                        ref_matrix,
+                                        threshold,
+                                        rejected_person_ids=rej_set,
+                                    )
+
                                 if matched_pid is not None:
                                     photo_matched += 1
-                                nx, ny, nw, nh = face["bbox_norm"]
                                 cur.execute(
                                     """
                                     INSERT INTO detected_faces (
                                         photo_id, bbox_x, bbox_y, bbox_w, bbox_h,
                                         det_score, embedding, embedding_dim,
-                                        matched_person_id, similarity
-                                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                        matched_person_id, similarity, manual_person_id
+                                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                                     """,
                                     (
                                         photo_id,
@@ -301,19 +396,31 @@ class ScanManager:
                                         dim,
                                         matched_pid,
                                         float(sim),
+                                        manual_pid,
                                     ),
                                 )
+                                new_face_id = int(cur.lastrowid)
+                                if rej_set:
+                                    cur.executemany(
+                                        "INSERT OR IGNORE INTO rejected_matches (face_id, person_id) VALUES (?, ?)",
+                                        [(new_face_id, rpid) for rpid in rej_set],
+                                    )
 
                         with self._lock:
                             self._state["processed_files"] += 1
                             self._state["new_scanned_files"] += 1
                             self._state["faces_found"] += len(detected)
                             self._state["matched_faces"] += photo_matched
+                            self._state["preserved_manual_tags"] += restored_in_photo
 
-                    except Exception:
+                    except Exception as img_err:
                         with self._lock:
                             self._state["processed_files"] += 1
                             self._state["failed_files"] += 1
+                            if len(self._state["failed_file_list"]) < 50:
+                                self._state["failed_file_list"].append(
+                                    {"file": f"{img_path.parent.name}\\{img_path.name}", "reason": str(img_err)}
+                                )
 
                 # Clean up deleted files from DB if scan completed for this folder without cancellation
                 if not self._cancel_event.is_set():
@@ -322,8 +429,25 @@ class ScanManager:
                         for norm_p, info in existing_map.items()
                         if norm_p not in seen_norm_paths
                     ]
+                    existing_count = len(existing_map)
+                    # Anti-wipe guard for Google Drive Desktop / removable drives:
+                    # If >20% of previously indexed photos suddenly vanish (or 0 files seen), preserve DB safely!
+                    should_block_wipe = (
+                        existing_count >= 10
+                        and stale_ids
+                        and (len(seen_norm_paths) == 0 or (len(stale_ids) / float(existing_count)) > 0.20)
+                    )
+                    if should_block_wipe:
+                        warn_msg = (
+                            f"Pengaman aktif: {len(stale_ids)} dari {existing_count} foto di \"{folder_info['name']}\" "
+                            f"tidak terbaca (kemungkinan Google Drive belum tersinkron penuh). Indeks lama tetap dipertahankan aman."
+                        )
+                        print(f"[Scanner] {warn_msg}")
+                        with self._lock:
+                            self._state["stale_warning"] = warn_msg
+
                     with db_cursor() as (_, cur):
-                        if stale_ids:
+                        if stale_ids and not should_block_wipe:
                             cur.executemany(
                                 "DELETE FROM photos WHERE id = ?",
                                 [(pid,) for pid in stale_ids],
@@ -363,6 +487,11 @@ class ScanManager:
                         f"Pemindaian dihentikan ({self._state['processed_files']}/{self._state['total_files']} foto)."
                     )
                 else:
+                    if force_rescan or self._state["new_scanned_files"] > 0:
+                        if force_rescan and self._state["folder_id"] is None:
+                            set_setting("indexed_engine_profile", face_engine.profile_id)
+                        elif not self._state["skipped_files"] and self._state["new_scanned_files"] > 0:
+                            set_setting("indexed_engine_profile", face_engine.profile_id)
                     self._state["phase"] = "done"
                     self._state["message"] = (
                         f"Selesai! {self._state['new_scanned_files']} foto baru dipindai, "

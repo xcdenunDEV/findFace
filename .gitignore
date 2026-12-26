@@ -5,3 +5,8 @@ data/
 models/
 .DS_Store
 Thumbs.db
+.impeccable/hook.cache.json
+.impeccable/config.local.json
+.impeccable/mocks/
+.impeccable/questions/
+.impeccable/review/

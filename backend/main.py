@@ -1,30 +1,45 @@
 import os
+import platform
 import subprocess
 import sys
+import tempfile
 import threading
+import time
 import uuid
+import zipfile
 from contextlib import asynccontextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .config import (
+    BASE_DIR,
+    DATA_DIR,
+    DB_PATH,
+    FACE_PREVIEWS_DIR,
     FACES_DIR,
     FRONTEND_DIR,
+    HOST,
     MAX_REF_PHOTOS_PER_PERSON,
+    MODELS_DIR,
+    PORT,
     REFS_DIR,
     THUMBS_DIR,
 )
 from .database import (
+    backup_sqlite_to_path,
+    cleanup_and_optimize_db,
     db_cursor,
     embedding_to_blob,
     get_dashboard_stats,
     get_person_by_id,
+    get_setting,
     get_similarity_threshold,
     init_db,
     list_people_with_stats,
@@ -35,22 +50,44 @@ from .face_engine import (
     load_image_bgr,
     recompute_all_matches,
     save_face_crop,
+    save_reference_face_region,
 )
 from .scanner import scan_manager
-from .sorter import execute_sort, preview_sort
+from .sorter import execute_sort, preview_sort, sort_manager
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     init_db()
-    # Warm up / download local ONNX models in background so server starts immediately
-    def _warmup():
+    # Warm up local ONNX models and run incremental auto-scan on startup
+    def _warmup_and_autoscan():
         try:
             face_engine.ensure_models()
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"[Startup] Gagal memuat model AI: {e}")
+            return
 
-    threading.Thread(target=_warmup, daemon=True, name="ModelWarmup").start()
+        # Automatically trigger incremental scan for registered folders (skips already-cached photos)
+        try:
+            auto_scan_enabled = get_setting("auto_scan_on_startup", "1") != "0"
+            if not auto_scan_enabled:
+                print("[AutoScan] Pindai otomatis saat startup dinonaktifkan di Pengaturan.")
+                return
+            with db_cursor() as (_, cur):
+                rows = cur.execute("SELECT id, path, name FROM source_folders").fetchall()
+            if not rows:
+                return
+            available = [r for r in rows if Path(r["path"]).exists()]
+            if not available:
+                print("[AutoScan] Folder sumber terdaftar belum tersedia di disk (misal Google Drive belum aktif); pemindaian otomatis dilewati.")
+                return
+            if not scan_manager.get_status()["running"]:
+                print(f"[AutoScan] Memulai pemindaian otomatis (cache cerdas) untuk {len(available)} folder sumber...")
+                scan_manager.start_scan(folder_id=None, force_rescan=False)
+        except Exception as e:
+            print(f"[AutoScan] Gagal memulai pemindaian otomatis: {e}")
+
+    threading.Thread(target=_warmup_and_autoscan, daemon=True, name="ModelWarmupAutoScan").start()
     yield
 
 
@@ -75,6 +112,15 @@ class ThresholdPayload(BaseModel):
     threshold: float
 
 
+class ModelSwitchPayload(BaseModel):
+    profile_id: str
+    auto_rescan: bool = False
+
+
+class PreferencesPayload(BaseModel):
+    auto_scan_on_startup: Optional[bool] = None
+
+
 class PersonUpdatePayload(BaseModel):
     name: str
     role: str = ""
@@ -96,6 +142,15 @@ class OpenPathPayload(BaseModel):
 
 
 class FaceAssignPayload(BaseModel):
+    person_id: Optional[int] = None
+    add_as_reference: bool = False
+
+
+class FaceRegisterPayload(BaseModel):
+    name: str
+
+
+class FaceAddReferencePayload(BaseModel):
     person_id: Optional[int] = None
 
 
@@ -207,7 +262,108 @@ def _safe_unlink(path: Path) -> None:
         pass
 
 
+_preview_crop_lock = threading.Lock()
+
+
+def _load_photo_bgr_for_face(file_path: str, thumb_path: Optional[str]):
+    orig = Path(file_path)
+    if orig.exists():
+        return load_image_bgr(orig)
+    if thumb_path and (THUMBS_DIR / thumb_path).exists():
+        return load_image_bgr(THUMBS_DIR / thumb_path)
+    raise HTTPException(
+        status_code=404,
+        detail="File foto sumber tidak ditemukan di disk untuk memotong wajah.",
+    )
+
+
+def _store_detected_face_as_reference(person_id: int, face_row: Any, photo_row: Any) -> Dict[str, Any]:
+    bgr, img_w, img_h = _load_photo_bgr_for_face(photo_row["file_path"], photo_row["thumb_path"])
+    bbox_px = (
+        float(face_row["bbox_x"]) * img_w,
+        float(face_row["bbox_y"]) * img_h,
+        float(face_row["bbox_w"]) * img_w,
+        float(face_row["bbox_h"]) * img_h,
+    )
+
+    uid = uuid.uuid4().hex[:12]
+    ref_filename = f"p{person_id}_{uid}.jpg"
+    ref_dest = REFS_DIR / ref_filename
+    save_reference_face_region(bgr, bbox_px, ref_dest)
+
+    crop_filename = f"crop_p{person_id}_{uid}.jpg"
+    crop_dest = FACES_DIR / crop_filename
+    save_face_crop(bgr, bbox_px, crop_dest)
+
+    orig_name = photo_row["filename"] or ref_filename
+    with db_cursor() as (_, cur):
+        cur.execute(
+            """
+            INSERT INTO person_references (
+                person_id, image_path, face_crop_path, embedding, embedding_dim,
+                det_score, original_filename
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                person_id,
+                ref_filename,
+                crop_filename,
+                face_row["embedding"],
+                int(face_row["embedding_dim"]),
+                float(face_row["det_score"] or 0.0),
+                orig_name,
+            ),
+        )
+        ref_id = int(cur.lastrowid)
+
+        p_row = cur.execute("SELECT avatar_path FROM people WHERE id = ?", (person_id,)).fetchone()
+        if p_row and (not p_row["avatar_path"] or not (FACES_DIR / p_row["avatar_path"]).exists()):
+            cur.execute(
+                "UPDATE people SET avatar_path = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (crop_filename, person_id),
+            )
+        else:
+            cur.execute(
+                "UPDATE people SET updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                (person_id,),
+            )
+
+    return {
+        "id": ref_id,
+        "image_path": ref_filename,
+        "face_crop_path": crop_filename,
+    }
+
+
 # --- System & Status Endpoints ---
+
+SERVER_STARTED_AT = time.time()
+SERVER_STARTED_ISO = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+
+def _get_server_info() -> Dict[str, Any]:
+    db_bytes = DB_PATH.stat().st_size if DB_PATH.exists() else 0
+    models_bytes = 0
+    if MODELS_DIR.exists():
+        for f in MODELS_DIR.glob("*.onnx"):
+            try:
+                models_bytes += f.stat().st_size
+            except OSError:
+                pass
+    return {
+        "online": True,
+        "host": HOST,
+        "port": PORT,
+        "url": f"http://{HOST}:{PORT}",
+        "pid": os.getpid(),
+        "started_at": SERVER_STARTED_ISO,
+        "uptime_seconds": max(0, int(time.time() - SERVER_STARTED_AT)),
+        "python_version": platform.python_version(),
+        "supervised": os.environ.get("FINDFACE_SUPERVISED") == "1",
+        "db_size_mb": round(db_bytes / (1024 * 1024), 1),
+        "models_size_mb": round(models_bytes / (1024 * 1024), 1),
+    }
+
 
 @app.get("/api/status")
 def api_status() -> Dict[str, Any]:
@@ -215,7 +371,144 @@ def api_status() -> Dict[str, Any]:
         "stats": get_dashboard_stats(),
         "models": face_engine.status,
         "scan": scan_manager.get_status(),
+        "sort": sort_manager.get_status(),
+        "server": _get_server_info(),
     }
+
+
+@app.get("/api/system/server")
+def api_system_server() -> Dict[str, Any]:
+    return {"server": _get_server_info()}
+
+
+@app.post("/api/system/restart")
+def api_system_restart() -> Dict[str, Any]:
+    if scan_manager.get_status()["running"]:
+        raise HTTPException(status_code=409, detail="Hentikan pemindaian terlebih dahulu sebelum restart server.")
+    if sort_manager.get_status()["running"]:
+        raise HTTPException(status_code=409, detail="Hentikan proses sortir terlebih dahulu sebelum restart server.")
+    if face_engine.status.get("switching"):
+        raise HTTPException(status_code=409, detail="Tunggu pergantian model AI selesai sebelum restart server.")
+
+    def _do_restart() -> None:
+        time.sleep(0.4)
+        if os.environ.get("FINDFACE_SUPERVISED") == "1":
+            # start.bat catches exit code 42 and restarts cleanly in the same console window
+            os._exit(42)
+        else:
+            # Spawn a detached helper that waits for port to release, then starts run.py --no-browser
+            run_script = str(BASE_DIR / "run.py")
+            helper_code = (
+                "import subprocess, sys, time; "
+                "time.sleep(1.3); "
+                f"subprocess.Popen([sys.executable, {run_script!r}, '--no-browser'], cwd={str(BASE_DIR)!r})"
+            )
+            creationflags = 0
+            if os.name == "nt":
+                creationflags = (
+                    getattr(subprocess, "DETACHED_PROCESS", 0x00000008)
+                    | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0x00000200)
+                )
+            subprocess.Popen(
+                [sys.executable, "-c", helper_code],
+                cwd=str(BASE_DIR),
+                creationflags=creationflags,
+                close_fds=True,
+            )
+            os._exit(0)
+
+    threading.Thread(target=_do_restart, daemon=True, name="ServerRestart").start()
+    return {"ok": True, "pid": os.getpid(), "message": "Server sedang dimulai ulang..."}
+
+
+@app.post("/api/system/shutdown")
+def api_system_shutdown() -> Dict[str, Any]:
+    if scan_manager.get_status()["running"] or sort_manager.get_status()["running"]:
+        raise HTTPException(status_code=409, detail="Hentikan pemindaian atau sortir terlebih dahulu sebelum mematikan server.")
+
+    def _do_shutdown() -> None:
+        time.sleep(0.4)
+        os._exit(0)
+
+    threading.Thread(target=_do_shutdown, daemon=True, name="ServerShutdown").start()
+    return {"ok": True, "message": "Server sedang dimatikan..."}
+
+
+@app.post("/api/system/open-app-dir")
+def api_open_app_dir(target: str = Query("data")) -> Dict[str, Any]:
+    mapping = {
+        "data": DATA_DIR,
+        "models": MODELS_DIR,
+        "root": BASE_DIR,
+    }
+    folder = mapping.get(target)
+    if not folder or not folder.exists():
+        raise HTTPException(status_code=404, detail="Folder tidak ditemukan.")
+    try:
+        os.startfile(str(folder))  # type: ignore[attr-defined]
+        return {"ok": True, "path": str(folder)}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Gagal membuka Explorer: {e}")
+
+
+@app.post("/api/system/optimize")
+def api_system_optimize() -> Dict[str, Any]:
+    if scan_manager.get_status()["running"] or sort_manager.get_status()["running"]:
+        raise HTTPException(
+            status_code=409,
+            detail="Hentikan pemindaian atau sortir terlebih dahulu sebelum optimasi database.",
+        )
+    try:
+        res = cleanup_and_optimize_db(THUMBS_DIR, FACES_DIR, FACE_PREVIEWS_DIR)
+        return {"ok": True, "result": res, "server": _get_server_info()}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Gagal mengoptimasi database: {e}")
+
+
+@app.get("/api/system/backup")
+def api_system_backup(background_tasks: BackgroundTasks):
+    if scan_manager.get_status()["running"]:
+        raise HTTPException(
+            status_code=409,
+            detail="Hentikan pemindaian terlebih dahulu sebelum membuat backup.",
+        )
+    tmp_dir = Path(tempfile.mkdtemp(prefix="findface_backup_"))
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    zip_filename = f"FindFace_Backup_{stamp}.zip"
+    zip_path = tmp_dir / zip_filename
+    db_snap = tmp_dir / "findface.db"
+
+    def _cleanup_tmp() -> None:
+        try:
+            for p in tmp_dir.glob("*"):
+                p.unlink(missing_ok=True)
+            tmp_dir.rmdir()
+        except OSError:
+            pass
+
+    try:
+        backup_sqlite_to_path(db_snap)
+        with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            zf.write(db_snap, arcname="data/findface.db")
+            if REFS_DIR.exists():
+                for f in REFS_DIR.iterdir():
+                    if f.is_file():
+                        zf.write(f, arcname=f"data/references/{f.name}")
+            if FACES_DIR.exists():
+                for f in FACES_DIR.iterdir():
+                    if f.is_file():
+                        zf.write(f, arcname=f"data/faces/{f.name}")
+        db_snap.unlink(missing_ok=True)
+    except Exception as e:
+        _cleanup_tmp()
+        raise HTTPException(status_code=500, detail=f"Gagal membuat file backup: {e}")
+
+    background_tasks.add_task(_cleanup_tmp)
+    return FileResponse(
+        str(zip_path),
+        media_type="application/zip",
+        filename=zip_filename,
+    )
 
 
 @app.post("/api/models/init")
@@ -236,6 +529,59 @@ def api_update_threshold(payload: ThresholdPayload) -> Dict[str, Any]:
         "threshold": th,
         "rematch": rematch,
         "stats": get_dashboard_stats(),
+    }
+
+
+@app.get("/api/settings/models")
+def api_get_model_settings() -> Dict[str, Any]:
+    st = face_engine.status
+    return {
+        "active_profile_id": st["profile_id"],
+        "indexed_profile_id": st["indexed_profile_id"],
+        "needs_rescan": st["needs_rescan"],
+        "status": st,
+        "profiles": face_engine.list_profiles(),
+        "auto_scan_on_startup": get_setting("auto_scan_on_startup", "1") != "0",
+    }
+
+
+@app.post("/api/settings/model")
+def api_switch_model(payload: ModelSwitchPayload) -> Dict[str, Any]:
+    if scan_manager.get_status()["running"]:
+        raise HTTPException(
+            status_code=409,
+            detail="Hentikan pemindaian terlebih dahulu sebelum mengganti model AI.",
+        )
+
+    def _trigger_rescan() -> None:
+        try:
+            with db_cursor() as (_, cur):
+                cnt = cur.execute("SELECT COUNT(*) FROM source_folders").fetchone()[0]
+            if cnt > 0 and not scan_manager.get_status()["running"]:
+                scan_manager.start_scan(folder_id=None, force_rescan=True)
+        except Exception as e:
+            print(f"[ModelSwitch] Gagal memulai rescan otomatis: {e}")
+
+    try:
+        st = face_engine.switch_profile_async(
+            payload.profile_id,
+            auto_rescan=payload.auto_rescan,
+            on_ready_rescan=_trigger_rescan,
+        )
+        return {"ok": True, "status": st}
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+
+
+@app.post("/api/settings/preferences")
+def api_update_preferences(payload: PreferencesPayload) -> Dict[str, Any]:
+    if payload.auto_scan_on_startup is not None:
+        set_setting("auto_scan_on_startup", "1" if payload.auto_scan_on_startup else "0")
+    return {
+        "ok": True,
+        "auto_scan_on_startup": get_setting("auto_scan_on_startup", "1") != "0",
     }
 
 
@@ -676,9 +1022,11 @@ def api_list_photos(
     source_folder_id: Optional[int] = Query(None),
     parent_folder: Optional[str] = Query(None),
     matched_only: bool = Query(False),
+    match_filter: str = Query("all", description="'all', 'matched', or 'unmatched'"),
     search: Optional[str] = Query(None),
     page: int = Query(1, ge=1),
-    page_size: int = Query(60, ge=1, le=200),
+    page_size: int = Query(100, ge=0, le=50000),
+    show_all: bool = Query(False),
 ) -> Dict[str, Any]:
     parsed_pids: List[int] = []
     if person_ids:
@@ -705,6 +1053,7 @@ def api_list_photos(
         )
         params.extend([q, q, q])
 
+    effective_match_filter = "matched" if matched_only else (match_filter or "all").lower()
     if parsed_pids:
         if match_mode == "all" and len(parsed_pids) > 1:
             for pid in parsed_pids:
@@ -718,13 +1067,19 @@ def api_list_photos(
                 f"EXISTS (SELECT 1 FROM detected_faces dfx WHERE dfx.photo_id = p.id AND dfx.matched_person_id IN ({placeholders}))"
             )
             params.extend(parsed_pids)
-    elif matched_only:
+    elif effective_match_filter == "matched":
         where_clauses.append(
             "EXISTS (SELECT 1 FROM detected_faces dfx WHERE dfx.photo_id = p.id AND dfx.matched_person_id IS NOT NULL)"
         )
+    elif effective_match_filter == "unmatched":
+        where_clauses.append(
+            "NOT EXISTS (SELECT 1 FROM detected_faces dfx WHERE dfx.photo_id = p.id AND dfx.matched_person_id IS NOT NULL)"
+        )
 
     where_sql = " AND ".join(where_clauses)
-    offset = (page - 1) * page_size
+    is_all = show_all or page_size == 0
+    effective_page = 1 if is_all else page
+    offset = 0 if is_all else (effective_page - 1) * page_size
 
     with db_cursor() as (_, cur):
         total = cur.execute(
@@ -732,8 +1087,7 @@ def api_list_photos(
             params,
         ).fetchone()[0]
 
-        rows = cur.execute(
-            f"""
+        base_select = f"""
             SELECT
                 p.id,
                 p.source_folder_id,
@@ -749,45 +1103,54 @@ def api_list_photos(
             FROM photos p
             WHERE {where_sql}
             ORDER BY p.parent_folder_name COLLATE NOCASE ASC, p.filename COLLATE NOCASE ASC
-            LIMIT ? OFFSET ?
-            """,
-            params + [page_size, offset],
-        ).fetchall()
+        """
+        if is_all:
+            rows = cur.execute(base_select, params).fetchall()
+        else:
+            rows = cur.execute(
+                base_select + " LIMIT ? OFFSET ?",
+                params + [page_size, offset],
+            ).fetchall()
 
         photo_ids = [int(r["id"]) for r in rows]
         faces_by_photo: Dict[int, List[Dict[str, Any]]] = {}
         if photo_ids:
-            ph_placeholders = ",".join("?" for _ in photo_ids)
-            face_rows = cur.execute(
-                f"""
-                SELECT
-                    df.id,
-                    df.photo_id,
-                    df.matched_person_id,
-                    df.similarity,
-                    pe.name AS person_name,
-                    pe.avatar_path
-                FROM detected_faces df
-                LEFT JOIN people pe ON pe.id = df.matched_person_id
-                WHERE df.photo_id IN ({ph_placeholders}) AND df.matched_person_id IS NOT NULL
-                ORDER BY df.similarity DESC
-                """,
-                photo_ids,
-            ).fetchall()
-            for fr in face_rows:
-                pid_photo = int(fr["photo_id"])
-                lst = faces_by_photo.setdefault(pid_photo, [])
-                # Avoid duplicate person badges on the same card
-                if not any(x["person_id"] == fr["matched_person_id"] for x in lst):
-                    lst.append(
-                        {
-                            "face_id": int(fr["id"]),
-                            "person_id": int(fr["matched_person_id"]),
-                            "person_name": fr["person_name"],
-                            "avatar_path": fr["avatar_path"],
-                            "similarity": round(float(fr["similarity"]), 3),
-                        }
-                    )
+            chunk_size = 500
+            for start in range(0, len(photo_ids), chunk_size):
+                chunk = photo_ids[start : start + chunk_size]
+                ph_placeholders = ",".join("?" for _ in chunk)
+                face_rows = cur.execute(
+                    f"""
+                    SELECT
+                        df.id,
+                        df.photo_id,
+                        df.matched_person_id,
+                        df.manual_person_id,
+                        df.similarity,
+                        pe.name AS person_name,
+                        pe.avatar_path
+                    FROM detected_faces df
+                    LEFT JOIN people pe ON pe.id = df.matched_person_id
+                    WHERE df.photo_id IN ({ph_placeholders}) AND df.matched_person_id IS NOT NULL
+                    ORDER BY df.manual_person_id IS NULL ASC, df.similarity DESC
+                    """,
+                    chunk,
+                ).fetchall()
+                for fr in face_rows:
+                    pid_photo = int(fr["photo_id"])
+                    lst = faces_by_photo.setdefault(pid_photo, [])
+                    # Avoid duplicate person badges on the same card
+                    if not any(x["person_id"] == fr["matched_person_id"] for x in lst):
+                        lst.append(
+                            {
+                                "face_id": int(fr["id"]),
+                                "person_id": int(fr["matched_person_id"]),
+                                "person_name": fr["person_name"],
+                                "avatar_path": fr["avatar_path"],
+                                "similarity": round(float(fr["similarity"]), 3),
+                                "is_manual": fr["manual_person_id"] is not None,
+                            }
+                        )
 
         # Available parent folders within current person/source filters (excluding parent_folder filter itself)
         pf_where = [c for c in where_clauses if c != "p.parent_folder_name = ?"]
@@ -816,11 +1179,13 @@ def api_list_photos(
         d["matched_people"] = faces_by_photo.get(int(d["id"]), [])
         photos.append(d)
 
+    total_pages = 1 if is_all else max(1, (total + page_size - 1) // page_size)
     return {
         "total": total,
-        "page": page,
-        "page_size": page_size,
-        "total_pages": max(1, (total + page_size - 1) // page_size),
+        "page": effective_page,
+        "page_size": 0 if is_all else page_size,
+        "show_all": is_all,
+        "total_pages": total_pages,
         "photos": photos,
         "parent_folders": [dict(f) for f in folder_facets],
     }
@@ -852,7 +1217,8 @@ def api_photo_detail(photo_id: int) -> Dict[str, Any]:
                 df.manual_person_id,
                 pe.name AS person_name,
                 pe.role AS person_role,
-                pe.avatar_path
+                pe.avatar_path,
+                (SELECT COUNT(*) FROM person_references r WHERE r.person_id = df.matched_person_id) AS person_ref_count
             FROM detected_faces df
             LEFT JOIN people pe ON pe.id = df.matched_person_id
             WHERE df.photo_id = ?
@@ -879,6 +1245,183 @@ def api_photo_image(photo_id: int):
     if row["thumb_path"] and (THUMBS_DIR / row["thumb_path"]).exists():
         return FileResponse(str(THUMBS_DIR / row["thumb_path"]))
     raise HTTPException(status_code=404, detail="File foto asli tidak ditemukan di disk.")
+
+
+@app.get("/api/faces/{face_id}/crop")
+def api_face_crop(face_id: int):
+    with db_cursor() as (_, cur):
+        row = cur.execute(
+            """
+            SELECT df.id, df.photo_id, p.file_path, p.thumb_path
+            FROM detected_faces df
+            JOIN photos p ON p.id = df.photo_id
+            WHERE df.id = ?
+            """,
+            (face_id,),
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Wajah tidak ditemukan.")
+
+    photo_id = int(row["photo_id"])
+    preview_path = FACE_PREVIEWS_DIR / f"f{face_id}_p{photo_id}.jpg"
+    if preview_path.exists():
+        return FileResponse(str(preview_path), media_type="image/jpeg")
+
+    with _preview_crop_lock:
+        if preview_path.exists():
+            return FileResponse(str(preview_path), media_type="image/jpeg")
+
+        # Load the photo once and generate missing crops for all detected faces in this photo
+        bgr, img_w, img_h = _load_photo_bgr_for_face(row["file_path"], row["thumb_path"])
+        with db_cursor() as (_, cur):
+            sibling_faces = cur.execute(
+                "SELECT id, bbox_x, bbox_y, bbox_w, bbox_h FROM detected_faces WHERE photo_id = ?",
+                (photo_id,),
+            ).fetchall()
+
+        for sf in sibling_faces:
+            sf_path = FACE_PREVIEWS_DIR / f"f{int(sf['id'])}_p{photo_id}.jpg"
+            if sf_path.exists():
+                continue
+            bbox_px = (
+                float(sf["bbox_x"]) * img_w,
+                float(sf["bbox_y"]) * img_h,
+                float(sf["bbox_w"]) * img_w,
+                float(sf["bbox_h"]) * img_h,
+            )
+            save_face_crop(bgr, bbox_px, sf_path)
+
+    if not preview_path.exists():
+        raise HTTPException(status_code=404, detail="Gagal membuat pratinjau wajah.")
+    return FileResponse(str(preview_path), media_type="image/jpeg")
+
+
+@app.post("/api/faces/{face_id}/register")
+def api_register_detected_face(face_id: int, payload: FaceRegisterPayload) -> Dict[str, Any]:
+    clean_name = (payload.name or "").strip()
+    if not clean_name:
+        raise HTTPException(status_code=400, detail="Nama orang wajib diisi.")
+
+    with db_cursor() as (_, cur):
+        face_row = cur.execute(
+            """
+            SELECT id, photo_id, bbox_x, bbox_y, bbox_w, bbox_h, det_score, embedding, embedding_dim
+            FROM detected_faces
+            WHERE id = ?
+            """,
+            (face_id,),
+        ).fetchone()
+        if not face_row:
+            raise HTTPException(status_code=404, detail="Wajah tidak ditemukan.")
+
+        photo_id = int(face_row["photo_id"])
+        photo_row = cur.execute(
+            "SELECT id, file_path, filename, thumb_path FROM photos WHERE id = ?",
+            (photo_id,),
+        ).fetchone()
+        if not photo_row:
+            raise HTTPException(status_code=404, detail="Foto tidak ditemukan.")
+
+    # Verify source image is readable before creating DB records
+    with db_cursor() as (_, cur):
+        cur.execute("INSERT INTO people (name, role) VALUES (?, '')", (clean_name,))
+        person_id = int(cur.lastrowid)
+
+    try:
+        _store_detected_face_as_reference(person_id, face_row, photo_row)
+    except Exception:
+        with db_cursor() as (_, cur):
+            cur.execute("DELETE FROM people WHERE id = ?", (person_id,))
+        raise
+
+    with db_cursor() as (_, cur):
+        cur.execute(
+            "DELETE FROM rejected_matches WHERE face_id = ? AND person_id = ?",
+            (face_id, person_id),
+        )
+        cur.execute(
+            "UPDATE detected_faces SET manual_person_id = ?, matched_person_id = ?, similarity = 1.0 WHERE id = ?",
+            (person_id, person_id, face_id),
+        )
+
+    rematch = recompute_all_matches()
+    detail = api_photo_detail(photo_id)
+    return {
+        "person": get_person_by_id(person_id),
+        "photo": detail["photo"],
+        "rematch": rematch,
+    }
+
+
+@app.post("/api/faces/{face_id}/add-reference")
+def api_add_detected_face_as_reference(
+    face_id: int,
+    payload: Optional[FaceAddReferencePayload] = None,
+) -> Dict[str, Any]:
+    with db_cursor() as (_, cur):
+        face_row = cur.execute(
+            """
+            SELECT id, photo_id, bbox_x, bbox_y, bbox_w, bbox_h, det_score,
+                   embedding, embedding_dim, matched_person_id
+            FROM detected_faces
+            WHERE id = ?
+            """,
+            (face_id,),
+        ).fetchone()
+        if not face_row:
+            raise HTTPException(status_code=404, detail="Wajah tidak ditemukan.")
+
+        target_pid = (
+            payload.person_id
+            if (payload and payload.person_id is not None)
+            else face_row["matched_person_id"]
+        )
+        if target_pid is None:
+            raise HTTPException(status_code=400, detail="Pilih orang tujuan terlebih dahulu.")
+        target_pid = int(target_pid)
+
+        person_exists = cur.execute(
+            "SELECT 1 FROM people WHERE id = ?", (target_pid,)
+        ).fetchone()
+        if not person_exists:
+            raise HTTPException(status_code=404, detail="Orang tidak ditemukan.")
+
+        ref_cnt = cur.execute(
+            "SELECT COUNT(*) FROM person_references WHERE person_id = ?", (target_pid,)
+        ).fetchone()[0]
+        if ref_cnt >= MAX_REF_PHOTOS_PER_PERSON:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Orang ini sudah memiliki maksimal {MAX_REF_PHOTOS_PER_PERSON} foto bahan.",
+            )
+
+        photo_id = int(face_row["photo_id"])
+        photo_row = cur.execute(
+            "SELECT id, file_path, filename, thumb_path FROM photos WHERE id = ?",
+            (photo_id,),
+        ).fetchone()
+        if not photo_row:
+            raise HTTPException(status_code=404, detail="Foto tidak ditemukan.")
+
+    _store_detected_face_as_reference(target_pid, face_row, photo_row)
+
+    with db_cursor() as (_, cur):
+        cur.execute(
+            "DELETE FROM rejected_matches WHERE face_id = ? AND person_id = ?",
+            (face_id, target_pid),
+        )
+        cur.execute(
+            "UPDATE detected_faces SET manual_person_id = ?, matched_person_id = ?, similarity = 1.0 WHERE id = ?",
+            (target_pid, target_pid, face_id),
+        )
+
+    rematch = recompute_all_matches()
+    detail = api_photo_detail(photo_id)
+    return {
+        "person": get_person_by_id(target_pid),
+        "photo": detail["photo"],
+        "rematch": rematch,
+    }
 
 
 @app.post("/api/faces/{face_id}/reject")
@@ -908,11 +1451,22 @@ def api_reject_face_match(face_id: int) -> Dict[str, Any]:
 
 @app.post("/api/faces/{face_id}/assign")
 def api_assign_face(face_id: int, payload: FaceAssignPayload) -> Dict[str, Any]:
+    reference_added = False
+    face_row = None
+    photo_row = None
+
     with db_cursor() as (_, cur):
-        row = cur.execute("SELECT photo_id FROM detected_faces WHERE id = ?", (face_id,)).fetchone()
-        if not row:
+        face_row = cur.execute(
+            """
+            SELECT id, photo_id, bbox_x, bbox_y, bbox_w, bbox_h, det_score, embedding, embedding_dim
+            FROM detected_faces
+            WHERE id = ?
+            """,
+            (face_id,),
+        ).fetchone()
+        if not face_row:
             raise HTTPException(status_code=404, detail="Wajah tidak ditemukan.")
-        photo_id = int(row["photo_id"])
+        photo_id = int(face_row["photo_id"])
 
         if payload.person_id is None:
             cur.execute(
@@ -925,6 +1479,18 @@ def api_assign_face(face_id: int, payload: FaceAssignPayload) -> Dict[str, Any]:
             ).fetchone()
             if not person_exists:
                 raise HTTPException(status_code=404, detail="Orang tidak ditemukan.")
+
+            if payload.add_as_reference:
+                ref_cnt = cur.execute(
+                    "SELECT COUNT(*) FROM person_references WHERE person_id = ?",
+                    (payload.person_id,),
+                ).fetchone()[0]
+                if ref_cnt < MAX_REF_PHOTOS_PER_PERSON:
+                    photo_row = cur.execute(
+                        "SELECT id, file_path, filename, thumb_path FROM photos WHERE id = ?",
+                        (photo_id,),
+                    ).fetchone()
+
             # Clear any previous rejection for this (face, person) pair
             cur.execute(
                 "DELETE FROM rejected_matches WHERE face_id = ? AND person_id = ?",
@@ -935,8 +1501,17 @@ def api_assign_face(face_id: int, payload: FaceAssignPayload) -> Dict[str, Any]:
                 (payload.person_id, payload.person_id, face_id),
             )
 
-    recompute_all_matches()
-    return api_photo_detail(photo_id)
+    if payload.person_id is not None and payload.add_as_reference and photo_row is not None:
+        _store_detected_face_as_reference(payload.person_id, face_row, photo_row)
+        reference_added = True
+
+    rematch = recompute_all_matches()
+    detail = api_photo_detail(photo_id)
+    return {
+        "photo": detail["photo"],
+        "reference_added": reference_added,
+        "rematch": rematch,
+    }
 
 
 # --- Folder Sorting / Export Endpoints ---
@@ -948,6 +1523,36 @@ def api_sort_preview(payload: SortPreviewPayload) -> Dict[str, Any]:
         source_folder_id=payload.source_folder_id,
         use_relative_subpath=payload.use_relative_subpath,
     )
+
+
+@app.post("/api/sort/start")
+def api_sort_start(payload: SortExecutePayload) -> Dict[str, Any]:
+    try:
+        status = sort_manager.start_sort(
+            destination_dir=payload.destination_dir,
+            person_ids=payload.person_ids,
+            source_folder_id=payload.source_folder_id,
+            mode=payload.mode,
+            use_relative_subpath=payload.use_relative_subpath,
+        )
+        return {"sort": status}
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Gagal memulai sorting: {e}")
+
+
+@app.get("/api/sort/status")
+def api_sort_status() -> Dict[str, Any]:
+    return {"sort": sort_manager.get_status()}
+
+
+@app.post("/api/sort/cancel")
+def api_sort_cancel() -> Dict[str, Any]:
+    cancelled = sort_manager.cancel()
+    return {"cancelled": cancelled, "sort": sort_manager.get_status()}
 
 
 @app.post("/api/sort/execute")

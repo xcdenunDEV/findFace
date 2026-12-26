@@ -3,88 +3,104 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FindFace Lokal — Deteksi & Sortir Foto Wajah</title>
+  <title>FindFace Lokal — Arsip &amp; Sortir Foto Wajah</title>
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Left Sidebar (Google Photos style) -->
-    <aside class="sidebar">
+    <!-- Mobile Drawer Scrim -->
+    <div class="sidebar-scrim hidden" id="sidebarScrim" aria-hidden="true"></div>
+
+    <!-- Dark Ink Navigation Rail -->
+    <aside class="sidebar" id="appSidebar" aria-label="Navigasi Aplikasi">
       <div class="brand">
         <div class="brand-logo" aria-hidden="true">
-          <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-            <rect x="2" y="2" width="20" height="20" rx="6" fill="#1A73E8"/>
-            <circle cx="12" cy="10" r="3.4" fill="#FFFFFF"/>
-            <path d="M6.5 18.2C7.4 15.6 9.5 14.3 12 14.3C14.5 14.3 16.6 15.6 17.5 18.2" stroke="#FFFFFF" stroke-width="2.1" stroke-linecap="round"/>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+            <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+            <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+            <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+            <circle cx="12" cy="10" r="3" />
+            <path d="M7.5 17.5a5.5 5.5 0 0 1 9 0" />
           </svg>
         </div>
         <div class="brand-text">
           <div class="brand-title">FindFace Lokal</div>
-          <div class="brand-sub">100% Offline &bull; Gratis</div>
+          <div class="brand-sub">100% Offline &middot; Arsip Lokal</div>
         </div>
+        <button type="button" class="sidebar-close-btn" id="btnCloseSidebar" aria-label="Tutup menu">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
       </div>
 
       <nav class="nav-menu" aria-label="Menu Utama">
-        <button class="nav-item active" data-view="gallery">
-          <span class="nav-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
+        <button type="button" class="nav-item active" data-view="gallery">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>
           </span>
-          <span>Galeri Foto</span>
+          <span class="nav-label">Galeri Foto</span>
           <span class="nav-badge" id="navBadgePhotos">0</span>
         </button>
 
-        <button class="nav-item" data-view="people">
-          <span class="nav-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <button type="button" class="nav-item" data-view="people">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
           </span>
-          <span>Orang &amp; Wajah</span>
+          <span class="nav-label">Orang &amp; Wajah</span>
           <span class="nav-badge" id="navBadgePeople">0</span>
         </button>
 
-        <button class="nav-item" data-view="scan">
-          <span class="nav-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+        <button type="button" class="nav-item" data-view="scan">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
           </span>
-          <span>Folder &amp; Pindai</span>
+          <span class="nav-label">Folder &amp; Pindai</span>
           <span class="nav-badge" id="navBadgeFolders">0</span>
         </button>
 
-        <button class="nav-item" data-view="sort">
-          <span class="nav-icon">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M20 21H4"/></svg>
+        <button type="button" class="nav-item" data-view="sort">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m8 11 4 4 4-4"/><path d="M20 21H4"/></svg>
           </span>
-          <span>Sortir ke Folder</span>
+          <span class="nav-label">Sortir ke Folder</span>
+        </button>
+
+        <button type="button" class="nav-item" data-view="settings">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </span>
+          <span class="nav-label">Pengaturan</span>
         </button>
       </nav>
 
       <div class="sidebar-divider"></div>
 
-      <!-- Accuracy / Threshold quick control -->
+      <!-- Accuracy / Threshold Control -->
       <div class="sidebar-card">
         <div class="sidebar-card-header">
-          <span class="sidebar-card-title">Akurasi Kemiripan</span>
+          <label class="sidebar-card-title" for="thresholdSlider">Akurasi Kemiripan</label>
           <span class="threshold-pill" id="thresholdValueLabel">40%</span>
         </div>
-        <input type="range" id="thresholdSlider" min="0.25" max="0.65" step="0.01" value="0.40" />
+        <input type="range" id="thresholdSlider" min="0.25" max="0.65" step="0.01" value="0.40" aria-label="Ambang akurasi kemiripan wajah" />
         <div class="range-hints">
           <span>Longgar</span>
           <span>Seimbang</span>
           <span>Ketat</span>
         </div>
-        <button class="btn btn-sm btn-secondary full-width" id="btnApplyThreshold">
+        <button type="button" class="btn btn-sm btn-rail full-width" id="btnApplyThreshold">
           Terapkan &amp; Cocokkan Ulang
         </button>
       </div>
 
       <!-- Local AI Model Status -->
       <div class="sidebar-footer">
-        <div class="model-status" id="modelStatusBox">
+        <button type="button" class="model-status model-status-btn" id="modelStatusBox" title="Klik untuk ganti model AI di Pengaturan" aria-live="polite">
           <span class="status-dot loading" id="modelStatusDot"></span>
           <div class="model-status-text">
             <div class="model-status-label">AI Wajah Lokal</div>
             <div class="model-status-desc" id="modelStatusDesc">Memuat model...</div>
           </div>
-        </div>
+        </button>
       </div>
     </aside>
 
@@ -92,35 +108,48 @@
     <main class="main-area">
       <!-- Top Bar -->
       <header class="topbar">
-        <div class="search-box">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
-          <input type="text" id="globalSearchInput" placeholder="Cari nama file atau nama folder kegiatan..." />
-          <button class="icon-clear hidden" id="btnClearSearch" title="Hapus pencarian">&times;</button>
+        <div class="topbar-left">
+          <button type="button" class="mobile-menu-btn" id="btnOpenSidebar" aria-label="Buka menu navigasi">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+          </button>
+
+          <div class="search-box">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            <input type="text" id="globalSearchInput" placeholder="Cari nama file atau folder kegiatan..." aria-label="Cari foto atau folder kegiatan" />
+            <kbd class="search-kbd" id="searchKbdHint" aria-hidden="true">/</kbd>
+            <button type="button" class="icon-clear hidden" id="btnClearSearch" title="Hapus pencarian" aria-label="Hapus pencarian">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            </button>
+          </div>
         </div>
 
         <div class="topbar-actions">
-          <button class="btn btn-secondary" id="btnTopQuickScan">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
-            Pindai Foto
+          <button type="button" class="btn btn-secondary" id="btnTopRefresh" aria-label="Refresh Data" title="Muat ulang data galeri, orang, dan folder">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+            <span>Refresh</span>
           </button>
-          <button class="btn btn-primary" id="btnTopAddPerson">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
-            Daftarkan Orang
+          <button type="button" class="btn btn-secondary" id="btnTopQuickScan" aria-label="Pindai Foto" title="Pindai Foto Baru">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
+            <span>Pindai Foto</span>
+          </button>
+          <button type="button" class="btn btn-primary" id="btnTopAddPerson">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+            <span>Daftarkan Orang</span>
           </button>
         </div>
       </header>
 
-      <!-- Live Global Scan Banner (visible whenever scanning) -->
-      <div class="scan-banner hidden" id="globalScanBanner">
+      <!-- Live Global Scan Banner -->
+      <div class="scan-banner hidden" id="globalScanBanner" role="status" aria-live="polite">
         <div class="scan-banner-top">
           <div class="scan-banner-info">
-            <span class="spinner-sm"></span>
+            <span class="spinner-sm" aria-hidden="true"></span>
             <strong id="scanBannerTitle">Memindai foto...</strong>
             <span id="scanBannerFile" class="muted"></span>
           </div>
           <div class="scan-banner-right">
             <span id="scanBannerCounts" class="scan-counts">0 / 0</span>
-            <button class="btn btn-xs btn-danger-outline" id="btnBannerCancelScan">Hentikan</button>
+            <button type="button" class="btn btn-xs btn-danger-outline" id="btnBannerCancelScan">Hentikan</button>
           </div>
         </div>
         <div class="progress-track">
@@ -128,130 +157,192 @@
         </div>
       </div>
 
+      <!-- Live Global Sort Banner -->
+      <div class="scan-banner sort-banner hidden" id="globalSortBanner" role="status" aria-live="polite">
+        <div class="scan-banner-top">
+          <div class="scan-banner-info">
+            <span class="spinner-sm" aria-hidden="true"></span>
+            <strong id="sortBannerTitle">Menyortir foto...</strong>
+            <span id="sortBannerFile" class="muted mono-inline"></span>
+          </div>
+          <div class="scan-banner-right">
+            <span id="sortBannerCounts" class="scan-counts">0 / 0</span>
+            <button type="button" class="btn btn-xs btn-danger-outline" id="btnBannerCancelSort">Hentikan</button>
+          </div>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="sortBannerProgress" style="width: 0%"></div>
+        </div>
+      </div>
+
       <!-- VIEW 1: GALERI FOTO -->
-      <section class="view active" id="view-gallery">
-        <!-- Quick Summary Bar -->
-        <div class="stats-strip">
+      <section class="view active" id="view-gallery" aria-label="Galeri Foto">
+        <!-- Unified Telemetry Strip -->
+        <div class="stats-strip" aria-label="Ringkasan Arsip">
           <div class="stat-chip">
-            <span class="stat-num" id="statPhotos">0</span>
             <span class="stat-lbl">Total Foto Terindeks</span>
+            <span class="stat-num" id="statPhotos">0</span>
           </div>
           <div class="stat-chip">
-            <span class="stat-num accent" id="statMatchedPhotos">0</span>
             <span class="stat-lbl">Foto Cocok Wajah</span>
+            <span class="stat-num accent" id="statMatchedPhotos">0</span>
           </div>
           <div class="stat-chip">
+            <span class="stat-lbl">Wajah Terdeteksi</span>
             <span class="stat-num" id="statFaces">0</span>
-            <span class="stat-lbl">Total Wajah Terdeteksi</span>
           </div>
           <div class="stat-chip">
-            <span class="stat-num" id="statPeople">0</span>
             <span class="stat-lbl">Orang Terdaftar</span>
+            <span class="stat-num" id="statPeople">0</span>
           </div>
         </div>
 
-        <!-- People Filter Strip (Google Photos style circular avatars) -->
+        <!-- People Filter Strip -->
         <div class="people-strip-wrapper" id="galleryPeopleStripWrapper">
           <div class="strip-header">
-            <h3>Filter Berdasarkan Orang</h3>
+            <div class="strip-heading">
+              <h2>Filter Berdasarkan Orang</h2>
+              <span class="strip-selected-note hidden" id="peopleSelectedNote"></span>
+            </div>
             <div class="strip-controls">
-              <div class="segmented hidden" id="matchModeToggle">
-                <button class="seg-btn active" data-mode="any" title="Foto mengandung salah satu orang yang dipilih">Salah Satu (OR)</button>
-                <button class="seg-btn" data-mode="all" title="Foto harus mengandung SEMUA orang yang dipilih secara bersamaan">Bersama (AND)</button>
+              <div class="segmented hidden" id="matchModeToggle" role="group" aria-label="Mode pencocokan banyak orang">
+                <button type="button" class="seg-btn active" data-mode="any" title="Foto mengandung salah satu orang yang dipilih">Salah Satu (OR)</button>
+                <button type="button" class="seg-btn" data-mode="all" title="Foto harus mengandung SEMUA orang yang dipilih secara bersamaan">Bersama (AND)</button>
               </div>
-              <button class="btn btn-xs btn-ghost hidden" id="btnClearPeopleFilter">Reset Filter Orang</button>
-              <button class="btn btn-xs btn-primary hidden" id="btnSortFilteredPeople">Sortir Orang Terpilih &rarr;</button>
+              <button type="button" class="btn btn-xs btn-ghost hidden" id="btnClearPeopleFilter">Reset Filter</button>
+              <button type="button" class="btn btn-xs btn-primary hidden" id="btnSortFilteredPeople">
+                <span>Sortir Orang Terpilih</span>
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+              </button>
+              <div class="strip-nav-arrows" id="peopleStripArrows" aria-label="Geser daftar orang">
+                <button type="button" class="btn-icon-strip" id="btnPeopleScrollLeft" title="Geser kiri" aria-label="Geser daftar orang ke kiri">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+                </button>
+                <button type="button" class="btn-icon-strip" id="btnPeopleScrollRight" title="Geser kanan" aria-label="Geser daftar orang ke kanan">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+                </button>
+              </div>
             </div>
           </div>
           <div class="people-strip" id="galleryPeopleStrip"></div>
         </div>
 
-        <!-- Gallery Toolbar -->
-        <div class="gallery-toolbar">
+        <!-- Unified Sticky Top Gallery Toolbar (Filters + View Size + Top Pagination) -->
+        <div class="gallery-toolbar" id="galleryToolbar">
           <div class="toolbar-left">
-            <select id="filterSourceFolder" class="select-input">
+            <select id="filterSourceFolder" class="select-input" aria-label="Filter folder sumber">
               <option value="">Semua Folder Sumber</option>
             </select>
-            <select id="filterParentFolder" class="select-input">
-              <option value="">Semua Subfolder Kegiatan</option>
+            <select id="filterParentFolder" class="select-input" aria-label="Filter subfolder kegiatan">
+              <option value="">Semua Subfolder</option>
             </select>
-            <label class="checkbox-pill">
-              <input type="checkbox" id="filterMatchedOnly" />
-              <span>Hanya yang cocok wajah</span>
-            </label>
+            <select id="filterMatchStatus" class="select-input" aria-label="Filter status kecocokan wajah">
+              <option value="all">Semua Status Wajah</option>
+              <option value="matched">Cocok Wajah</option>
+              <option value="unmatched">Belum Cocok Wajah</option>
+            </select>
           </div>
+
           <div class="toolbar-right">
-            <span class="muted" id="galleryCountLabel">0 foto</span>
+            <span class="gallery-count-label" id="galleryCountLabel">0 foto</span>
+
+            <!-- View Size Switcher: 50 / 100 / 200 / Tampilkan semua -->
+            <div class="view-size-group">
+              <div class="segmented page-size-seg" id="pageSizeToggle" role="group" aria-label="Jumlah foto ditampilkan">
+                <button type="button" class="seg-btn" data-size="50">50</button>
+                <button type="button" class="seg-btn active" data-size="100">100</button>
+                <button type="button" class="seg-btn" data-size="200">200</button>
+                <button type="button" class="seg-btn" data-size="all">Tampilkan semua</button>
+              </div>
+            </div>
+
+            <!-- Top Pagination Controls with Direct Page Jump -->
+            <div class="top-pagination hidden" id="galleryPagination" role="navigation" aria-label="Navigasi halaman galeri">
+              <button type="button" class="btn-icon-pg" id="btnPrevPage" title="Halaman sebelumnya" aria-label="Halaman sebelumnya">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+              </button>
+              <div class="page-jump-wrap">
+                <input type="number" id="pageJumpInput" class="page-jump-input" min="1" value="1" aria-label="Nomor halaman" title="Ketik nomor halaman lalu tekan Enter" />
+                <span id="pageIndicator" class="page-total-label">/ 1</span>
+              </div>
+              <button type="button" class="btn-icon-pg" id="btnNextPage" title="Halaman berikutnya" aria-label="Halaman berikutnya">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+              </button>
+            </div>
           </div>
         </div>
 
         <!-- Photo Grid Grouped by Source Subfolder -->
         <div id="galleryContainer" class="gallery-container"></div>
-
-        <!-- Pagination -->
-        <div class="pagination hidden" id="galleryPagination">
-          <button class="btn btn-secondary btn-sm" id="btnPrevPage">&larr; Sebelumnya</button>
-          <span id="pageIndicator" class="muted">Halaman 1 / 1</span>
-          <button class="btn btn-secondary btn-sm" id="btnNextPage">Berikutnya &rarr;</button>
-        </div>
       </section>
 
       <!-- VIEW 2: ORANG & WAJAH -->
-      <section class="view" id="view-people">
+      <section class="view" id="view-people" aria-label="Orang dan Bahan Wajah">
         <div class="view-header">
           <div>
             <h1>Orang &amp; Bahan Wajah</h1>
             <p class="muted">Daftarkan 1 hingga 5 foto bahan per orang agar pengenalan wajah akurat di berbagai sudut &amp; pencahayaan.</p>
           </div>
-          <button class="btn btn-primary" id="btnPeopleAddNew">+ Daftarkan Orang Baru</button>
+          <button type="button" class="btn btn-primary" id="btnPeopleAddNew">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+            <span>Daftarkan Orang Baru</span>
+          </button>
         </div>
 
         <div id="peopleGrid" class="people-grid"></div>
       </section>
 
       <!-- VIEW 3: FOLDER & PINDAI -->
-      <section class="view" id="view-scan">
+      <section class="view" id="view-scan" aria-label="Folder Sumber dan Pemindaian">
         <div class="view-header">
           <div>
             <h1>Folder Sumber &amp; Pemindaian</h1>
-            <p class="muted">Tambahkan folder dokumentasi instansi di komputer ini. Aplikasi hanya membaca foto &mdash; tidak mengubah atau menghapus file asli.</p>
+            <p class="muted">Tambahkan folder dokumentasi di komputer ini. Aplikasi hanya membaca foto &mdash; tidak mengubah atau menghapus file asli.</p>
           </div>
           <div class="header-btn-group">
-            <button class="btn btn-secondary" id="btnScanRematch">Cocokkan Ulang Cepat</button>
-            <button class="btn btn-primary" id="btnScanAllFolders">Pindai Semua Folder</button>
+            <button type="button" class="btn btn-secondary" id="btnScanRematch">Cocokkan Ulang Cepat</button>
+            <button type="button" class="btn btn-primary" id="btnScanAllFolders">Pindai Semua Folder</button>
           </div>
         </div>
 
         <!-- Add Source Folder Card -->
         <div class="card add-folder-card">
-          <label class="field-label">Tambah Folder Dokumentasi Foto</label>
+          <label class="field-label" for="inputNewFolderPath">Tambah Folder Dokumentasi Foto</label>
           <div class="path-picker-row">
-            <input type="text" id="inputNewFolderPath" class="text-input" placeholder="Contoh: D:\Dokumentasi_Instansi\2025" />
-            <button class="btn btn-secondary" id="btnBrowseSourceFolder">Pilih Folder...</button>
-            <button class="btn btn-primary" id="btnAddSourceFolder">Tambahkan</button>
+            <input type="text" id="inputNewFolderPath" class="text-input mono-input" placeholder="Contoh: D:\Dokumentasi_Kegiatan\2026" />
+            <button type="button" class="btn btn-secondary" id="btnBrowseSourceFolder">Pilih Folder...</button>
+            <button type="button" class="btn btn-primary" id="btnAddSourceFolder">Tambahkan</button>
           </div>
-          <p class="helper-text">Semua subfolder kegiatan di dalam folder ini (misalnya <code>Rapat_Januari</code>, <code>Upacara_Agustus</code>, dll.) akan dipindai otomatis secara rekursif.</p>
+          <p class="helper-text">Semua subfolder kegiatan di dalam folder ini (misalnya <code>Rapat_Januari</code>, <code>Upacara_Agustus</code>) akan dipindai otomatis secara rekursif.</p>
         </div>
 
         <!-- Active Scan Detailed Card -->
         <div class="card scan-detail-card hidden" id="scanDetailCard">
           <div class="scan-detail-header">
             <div>
-              <h3 id="scanDetailPhase">Sedang Memindai</h3>
+              <h2 class="card-heading" id="scanDetailPhase">Sedang Memindai</h2>
               <p class="muted" id="scanDetailMessage"></p>
             </div>
-            <button class="btn btn-danger-outline btn-sm" id="btnDetailCancelScan">Hentikan</button>
+            <button type="button" class="btn btn-danger-outline btn-sm" id="btnDetailCancelScan">Hentikan</button>
           </div>
           <div class="progress-track lg">
             <div class="progress-fill" id="scanDetailProgress" style="width: 0%"></div>
           </div>
           <div class="scan-metrics">
-            <div><strong id="mProcessed">0</strong> / <span id="mTotal">0</span> Diproses</div>
-            <div><strong id="mNew">0</strong> Baru Dipindai</div>
-            <div><strong id="mSkipped">0</strong> Dilewati (Cache)</div>
-            <div><strong id="mFaces">0</strong> Wajah Terdeteksi</div>
-            <div><strong id="mMatched">0</strong> Cocok Orang</div>
-            <div><strong id="mElapsed">0s</strong> Waktu</div>
+            <div class="scan-metric-item"><span class="muted">Diproses</span><strong><span id="mProcessed">0</span> / <span id="mTotal">0</span></strong></div>
+            <div class="scan-metric-item"><span class="muted">Baru Dipindai</span><strong id="mNew">0</strong></div>
+            <div class="scan-metric-item"><span class="muted">Dilewati (Cache)</span><strong id="mSkipped">0</strong></div>
+            <div class="scan-metric-item"><span class="muted">Wajah Terdeteksi</span><strong id="mFaces">0</strong></div>
+            <div class="scan-metric-item"><span class="muted">Cocok Orang</span><strong id="mMatched">0</strong></div>
+            <div class="scan-metric-item"><span class="muted">Waktu</span><strong id="mElapsed">0 dtk</strong></div>
+          </div>
+          <div class="alert-warning hidden" id="scanStaleWarning" role="status"></div>
+          <div class="scan-failed-box hidden" id="scanFailedBox">
+            <div class="scan-failed-head">
+              <strong>File gagal dibaca (<span id="scanFailedCount">0</span>)</strong>
+              <span class="muted">Periksa koneksi Google Drive atau keutuhan berkas foto.</span>
+            </div>
+            <ul id="scanFailedList" class="scan-failed-list"></ul>
           </div>
         </div>
 
@@ -260,17 +351,17 @@
       </section>
 
       <!-- VIEW 4: SORTIR KE FOLDER -->
-      <section class="view" id="view-sort">
+      <section class="view" id="view-sort" aria-label="Sortir Foto ke Folder">
         <div class="view-header">
           <div>
             <h1>Sortir Foto ke Folder Otomatis</h1>
-            <p class="muted">Buat folder hasil sortir otomatis berdasarkan nama orang dan subfolder kegiatan asalnya.</p>
+            <p class="muted">Susun folder hasil sortir otomatis berdasarkan nama orang dan subfolder kegiatan asalnya.</p>
           </div>
         </div>
 
-        <!-- Structure Preview Formula Banner -->
+        <!-- Structure Formula Banner -->
         <div class="formula-banner">
-          <span class="formula-label">Struktur Folder Hasil:</span>
+          <span class="formula-label">Struktur Folder Hasil</span>
           <code class="formula-path">[Folder Tujuan] \ [Nama Orang] \ [Nama Folder Sumber Foto] \ nama_foto.jpg</code>
         </div>
 
@@ -279,34 +370,34 @@
           <div class="sort-config-col">
             <div class="card">
               <div class="card-title-row">
-                <h3>1. Pilih Orang yang Ingin Disortir</h3>
+                <h2 class="card-heading">Pilih Orang untuk Disortir</h2>
                 <div class="mini-actions">
-                  <button class="btn btn-xs btn-ghost" id="btnSortSelectAll">Pilih Semua</button>
-                  <button class="btn btn-xs btn-ghost" id="btnSortSelectNone">Kosongkan</button>
+                  <button type="button" class="btn btn-xs btn-ghost" id="btnSortSelectAll">Pilih Semua</button>
+                  <button type="button" class="btn btn-xs btn-ghost" id="btnSortSelectNone">Kosongkan</button>
                 </div>
               </div>
               <div id="sortPeopleChecklist" class="checklist-grid"></div>
             </div>
 
             <div class="card">
-              <h3>2. Folder Tujuan &amp; Opsi Sorting</h3>
+              <h2 class="card-heading">Folder Tujuan &amp; Opsi Sorting</h2>
               <div class="form-group">
-                <label class="field-label">Folder Tujuan Hasil Sorting</label>
+                <label class="field-label" for="inputExportDestDir">Folder Tujuan Hasil Sorting</label>
                 <div class="path-picker-row">
-                  <input type="text" id="inputExportDestDir" class="text-input" placeholder="Contoh: D:\Hasil_Sorting_Wajah" />
-                  <button class="btn btn-secondary" id="btnBrowseExportDir">Pilih Folder...</button>
+                  <input type="text" id="inputExportDestDir" class="text-input mono-input" placeholder="Contoh: D:\Hasil_Sorting_Wajah" />
+                  <button type="button" class="btn btn-secondary" id="btnBrowseExportDir">Pilih Folder...</button>
                 </div>
               </div>
 
               <div class="form-row-2">
                 <div class="form-group">
-                  <label class="field-label">Filter Folder Sumber (Opsional)</label>
+                  <label class="field-label" for="sortSourceFolderFilter">Filter Folder Sumber (Opsional)</label>
                   <select id="sortSourceFolderFilter" class="select-input full-width">
                     <option value="">Semua Folder Sumber</option>
                   </select>
                 </div>
                 <div class="form-group">
-                  <label class="field-label">Mode File</label>
+                  <label class="field-label" for="sortFileMode">Mode File</label>
                   <select id="sortFileMode" class="select-input full-width">
                     <option value="copy">Salin / Copy (Aman — foto asli tetap utuh)</option>
                     <option value="move">Pindah / Move (Pindahkan dari folder sumber)</option>
@@ -316,11 +407,11 @@
 
               <label class="checkbox-row">
                 <input type="checkbox" id="sortUseRelativeSubpath" />
-                <span>Pertahankan seluruh sub-tingkatan folder (jika folder sumber bertingkat, misal <code>2025\Rapat_Januari</code>)</span>
+                <span>Pertahankan seluruh sub-tingkatan folder (jika folder sumber bertingkat, misal <code>2026\Rapat_Januari</code>)</span>
               </label>
 
               <div class="sort-action-bar">
-                <button class="btn btn-primary btn-lg full-width" id="btnExecuteSort">
+                <button type="button" class="btn btn-primary btn-lg full-width" id="btnExecuteSort">
                   Mulai Sortir &amp; Buat Folder Sekarang
                 </button>
               </div>
@@ -329,9 +420,40 @@
 
           <!-- Right Preview & History Column -->
           <div class="sort-preview-col">
+            <!-- Live Sort Progress Card -->
+            <div class="card sort-progress-card hidden" id="sortProgressCard" role="status" aria-live="polite">
+              <div class="sort-progress-header">
+                <div class="sort-progress-title-wrap">
+                  <span class="spinner-sm" id="sortProgressSpinner" aria-hidden="true"></span>
+                  <h2 class="card-heading" id="sortProgressPhase">Menyiapkan sortir...</h2>
+                </div>
+                <div class="sort-progress-actions">
+                  <span class="sort-pct-pill" id="sortProgressPct">0%</span>
+                  <button type="button" class="btn btn-xs btn-danger-outline" id="btnCancelSort">Hentikan</button>
+                </div>
+              </div>
+              <p class="sort-current-file muted" id="sortProgressFile">Menyiapkan daftar foto dan struktur folder...</p>
+              <div class="progress-track lg">
+                <div class="progress-fill" id="sortProgressBar" style="width: 0%"></div>
+              </div>
+              <div class="scan-metrics sort-metrics">
+                <div class="scan-metric-item"><span class="muted">Diproses</span><strong><span id="smProcessed">0</span> / <span id="smTotal">0</span></strong></div>
+                <div class="scan-metric-item"><span class="muted" id="smCopiedLabel">Berhasil Disalin</span><strong id="smCopied">0</strong></div>
+                <div class="scan-metric-item"><span class="muted">Sudah Ada</span><strong id="smSkipped">0</strong></div>
+                <div class="scan-metric-item"><span class="muted">Waktu &amp; Estimasi</span><strong id="smElapsed">0 dtk</strong></div>
+              </div>
+            </div>
+
+            <!-- Export Result Box -->
+            <div class="card result-card hidden" id="sortResultCard">
+              <h2 class="card-heading" id="sortResultTitle">Sorting Berhasil</h2>
+              <p id="sortResultText"></p>
+              <button type="button" class="btn btn-primary btn-sm" id="btnOpenExportFolder">Buka Folder Hasil di Explorer</button>
+            </div>
+
             <div class="card">
               <div class="card-title-row">
-                <h3>Pratinjau Struktur Folder</h3>
+                <h2 class="card-heading">Pratinjau Struktur Folder</h2>
                 <span class="badge-pill" id="sortPreviewSummary">0 foto</span>
               </div>
               <div id="sortPreviewTree" class="preview-tree">
@@ -339,18 +461,125 @@
               </div>
             </div>
 
-            <!-- Export Result Box -->
-            <div class="card result-card hidden" id="sortResultCard">
-              <h3>Sorting Berhasil!</h3>
-              <p id="sortResultText"></p>
-              <button class="btn btn-primary btn-sm" id="btnOpenExportFolder">Buka Folder Hasil di Explorer</button>
-            </div>
-
             <!-- Recent History -->
             <div class="card">
-              <h3>Riwayat Sorting Terakhir</h3>
+              <h2 class="card-heading">Riwayat Sorting Terakhir</h2>
               <div id="sortHistoryList" class="history-list"></div>
             </div>
+          </div>
+        </div>
+      </section>
+      <!-- VIEW 5: PENGATURAN & MULTI-MODEL AI -->
+      <section class="view" id="view-settings" aria-label="Pengaturan Aplikasi dan Model AI">
+        <div class="view-header">
+          <div>
+            <h1>Pengaturan &amp; Multi-Model AI</h1>
+            <p class="muted">Pilih engine deteksi dan pengenalan wajah lokal sesuai kebutuhan kecepatan atau akurasi. Semua model diunduh sekali lalu berjalan 100% offline.</p>
+          </div>
+        </div>
+
+        <!-- Live Model Switching / Download Card -->
+        <div class="card model-switch-card hidden" id="modelSwitchCard" role="status" aria-live="polite">
+          <div class="sort-progress-header">
+            <div class="sort-progress-title-wrap">
+              <span class="spinner-sm" aria-hidden="true"></span>
+              <h2 class="card-heading">Mengganti Engine AI...</h2>
+            </div>
+            <span class="sort-pct-pill" id="modelSwitchPct">0%</span>
+          </div>
+          <p class="muted" id="modelSwitchMsg">Menyiapkan model baru...</p>
+          <div class="progress-track lg">
+            <div class="progress-fill" id="modelSwitchBar" style="width: 10%"></div>
+          </div>
+        </div>
+
+        <!-- Rescan Needed Notice -->
+        <div class="card rescan-notice-card hidden" id="modelRescanBanner" role="status">
+          <div class="rescan-notice-row">
+            <div>
+              <h2 class="card-heading">Indeks Foto Menggunakan Model Sebelumnya</h2>
+              <p id="modelRescanText" class="muted">Model AI aktif berbeda dengan model yang dipakai saat memindai galeri foto. Jalankan Pindai Ulang sekali agar seluruh foto memakai vektor wajah dari model baru.</p>
+            </div>
+            <button type="button" class="btn btn-primary" id="btnSettingsRescanNow">Pindai Ulang Semua Folder</button>
+          </div>
+        </div>
+
+        <!-- Server Status & Control Card -->
+        <div class="card server-control-card">
+          <div class="card-title-row server-card-head">
+            <div class="server-status-heading">
+              <span class="status-dot ready" id="serverStatusDot"></span>
+              <div>
+                <h2 class="card-heading">Status &amp; Kontrol Server Lokal</h2>
+                <p class="muted settings-sub" id="serverStatusSub">Terhubung ke server lokal</p>
+              </div>
+            </div>
+            <span class="badge-pill success" id="serverStatusPill">Online</span>
+          </div>
+
+          <div class="scan-metrics server-metrics">
+            <div class="scan-metric-item"><span class="muted">Alamat Server</span><strong class="mono-num" id="srvUrl">-</strong></div>
+            <div class="scan-metric-item"><span class="muted">PID Proses</span><strong class="mono-num" id="srvPid">-</strong></div>
+            <div class="scan-metric-item"><span class="muted">Uptime</span><strong class="mono-num" id="srvUptime">-</strong></div>
+            <div class="scan-metric-item"><span class="muted">Database SQLite</span><strong class="mono-num" id="srvDbSize">-</strong></div>
+            <div class="scan-metric-item"><span class="muted">Cache Model AI</span><strong class="mono-num" id="srvModelsSize">-</strong></div>
+          </div>
+
+          <div class="server-actions-row">
+            <div class="server-actions-left">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnServerRefresh">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg>
+                <span>Cek Status</span>
+              </button>
+              <button type="button" class="btn btn-primary btn-sm" id="btnServerRestart">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+                <span>Restart Server</span>
+              </button>
+              <button type="button" class="btn btn-danger-outline btn-sm" id="btnServerShutdown">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18.36 6.64a9 9 0 1 1-12.73 0"/><line x1="12" y1="2" x2="12" y2="12"/></svg>
+                <span>Matikan Server</span>
+              </button>
+            </div>
+            <div class="server-actions-right">
+              <button type="button" class="btn btn-secondary btn-sm" id="btnDbOptimize" title="Hapus thumbnail/crop yatim dan optimalkan ukuran database SQLite">Optimasi &amp; Bersihkan Cache</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnDbBackup" title="Unduh salinan aman database dan foto bahan wajah (.zip)">Backup Data (.zip)</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-open-appdir="data">Buka Folder Data</button>
+              <button type="button" class="btn btn-secondary btn-sm" data-open-appdir="models">Buka Folder Model</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Engine Selection Card -->
+        <div class="card">
+          <div class="card-title-row settings-card-head">
+            <div>
+              <h2 class="card-heading">Engine AI Pengenalan Wajah</h2>
+              <p class="muted settings-sub">Foto bahan orang terdaftar akan otomatis dihitung ulang setiap kali Anda mengganti model.</p>
+            </div>
+            <label class="checkbox-pill">
+              <input type="checkbox" id="chkAutoRescanOnSwitch" />
+              <span>Otomatis pindai ulang folder setelah ganti model</span>
+            </label>
+          </div>
+
+          <div id="modelProfilesGrid" class="model-profiles-grid"></div>
+        </div>
+
+        <!-- General Scan & System Preferences -->
+        <div class="card">
+          <h2 class="card-heading">Pemindaian &amp; Sistem Lokal</h2>
+          <label class="checkbox-row settings-pref-row">
+            <input type="checkbox" id="chkAutoScanStartup" checked />
+            <span>
+              <strong>Pindai otomatis saat server menyala</strong><br />
+              <span class="muted">Secara otomatis mengecek foto baru (misalnya dari folder Google Drive Desktop) dengan cache cerdas setiap kali aplikasi dijalankan.</span>
+            </span>
+          </label>
+
+          <div class="scan-metrics settings-sys-metrics">
+            <div class="scan-metric-item"><span class="muted">Engine Aktif</span><strong id="sysActiveModel">-</strong></div>
+            <div class="scan-metric-item"><span class="muted">Indeks Galeri</span><strong id="sysIndexedModel">-</strong></div>
+            <div class="scan-metric-item"><span class="muted">Thread CPU ONNX</span><strong id="sysCpuThreads">-</strong></div>
           </div>
         </div>
       </section>
@@ -358,27 +587,23 @@
   </div>
 
   <!-- MODAL: Tambah / Edit Orang (1-5 Foto Bahan) -->
-  <div class="modal-backdrop hidden" id="personModal">
+  <div class="modal-backdrop hidden" id="personModal" role="dialog" aria-modal="true" aria-labelledby="personModalTitle">
     <div class="modal-dialog">
       <div class="modal-header">
         <h2 id="personModalTitle">Daftarkan Orang Baru</h2>
-        <button class="modal-close" data-close-modal="personModal">&times;</button>
+        <button type="button" class="modal-close" data-close-modal="personModal" aria-label="Tutup dialog">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
       </div>
       <div class="modal-body">
         <input type="hidden" id="pmPersonId" value="" />
 
-        <div class="form-row-2">
-          <div class="form-group">
-            <label class="field-label">Nama Lengkap <span class="req">*</span></label>
-            <input type="text" id="pmName" class="text-input" placeholder="Contoh: Budi Santoso" />
-          </div>
-          <div class="form-group">
-            <label class="field-label">Jabatan / Divisi (Opsional)</label>
-            <input type="text" id="pmRole" class="text-input" placeholder="Contoh: Kepala Bagian Umum" />
-          </div>
+        <div class="form-group">
+          <label class="field-label" for="pmName">Nama Lengkap <span class="req">*</span></label>
+          <input type="text" id="pmName" class="text-input full-width" placeholder="Contoh: Budi Santoso" />
         </div>
 
-        <!-- Existing References (shown only in Edit mode) -->
+        <!-- Existing References (Edit mode) -->
         <div id="pmExistingRefsSection" class="hidden">
           <label class="field-label">Foto Bahan Tersimpan (<span id="pmExistingCount">0</span>/5)</label>
           <div id="pmExistingRefsGrid" class="ref-thumbs-grid"></div>
@@ -387,36 +612,38 @@
         <!-- Upload Dropzone -->
         <div class="form-group" id="pmUploadSection">
           <label class="field-label" id="pmUploadLabel">Upload Foto Bahan Wajah (1 &ndash; 5 foto)</label>
-          <div class="dropzone" id="pmDropzone">
+          <div class="dropzone" id="pmDropzone" tabindex="0" role="button" aria-label="Pilih atau seret foto bahan wajah">
             <input type="file" id="pmFileInput" accept="image/*" multiple hidden />
-            <div class="dropzone-icon">
-              <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#1A73E8" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            <div class="dropzone-icon" aria-hidden="true">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
             </div>
             <div class="dropzone-text">Klik untuk pilih foto atau seret (drag &amp; drop) ke sini</div>
-            <div class="dropzone-hint">Gunakan 1&ndash;5 foto yang jelas menghadap kamera (bisa beda sudut, pakai/tanpa kacamata).</div>
+            <div class="dropzone-hint">Gunakan 1&ndash;5 foto jelas menghadap kamera (bisa beda sudut, pakai/tanpa kacamata).</div>
           </div>
           <div id="pmPendingFilesGrid" class="ref-thumbs-grid"></div>
-          <p id="pmCropHint" class="helper-text hidden">Klik foto atau tombol <strong>Crop</strong> pada setiap foto untuk memotong area wajah tertentu (sangat berguna jika foto bahan adalah foto grup/bersama).</p>
+          <p id="pmCropHint" class="helper-text hidden">Klik foto atau tombol <strong>Crop</strong> pada setiap foto untuk memotong area wajah tertentu (sangat berguna untuk foto grup).</p>
         </div>
 
-        <div id="pmErrorBox" class="alert-error hidden"></div>
+        <div id="pmErrorBox" class="alert-error hidden" role="alert"></div>
       </div>
       <div class="modal-footer">
-        <button class="btn btn-secondary" data-close-modal="personModal">Batal</button>
-        <button class="btn btn-primary" id="btnSavePerson">Simpan Orang</button>
+        <button type="button" class="btn btn-secondary" data-close-modal="personModal">Batal</button>
+        <button type="button" class="btn btn-primary" id="btnSavePerson">Simpan Orang</button>
       </div>
     </div>
   </div>
 
   <!-- MODAL: Crop Foto Bahan Wajah -->
-  <div class="modal-backdrop crop-modal-backdrop hidden" id="cropModal">
+  <div class="modal-backdrop crop-modal-backdrop hidden" id="cropModal" role="dialog" aria-modal="true" aria-labelledby="cropModalTitle">
     <div class="modal-dialog crop-modal-dialog">
       <div class="modal-header">
         <div>
-          <h2>Potong (Crop) Area Wajah</h2>
+          <h2 id="cropModalTitle">Potong (Crop) Area Wajah</h2>
           <div class="crop-subtitle muted" id="cropModalSubtitle">Pilih area wajah yang akan dijadikan bahan</div>
         </div>
-        <button class="modal-close" id="btnCropClose">&times;</button>
+        <button type="button" class="modal-close" id="btnCropClose" aria-label="Tutup dialog crop">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
       </div>
       <div class="crop-toolbar">
         <div class="crop-toolbar-group">
@@ -427,9 +654,12 @@
           </div>
         </div>
         <div class="crop-toolbar-group">
-          <button type="button" class="btn btn-xs btn-secondary" id="btnCropRotate" title="Putar gambar 90 derajat searah jarum jam">&#8635; Putar 90&deg;</button>
+          <button type="button" class="btn btn-xs btn-secondary" id="btnCropRotate" title="Putar gambar 90 derajat searah jarum jam">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+            <span>Putar 90&deg;</span>
+          </button>
           <button type="button" class="btn btn-xs btn-secondary" id="btnCropReset">Reset Kotak</button>
-          <button type="button" class="btn btn-xs btn-ghost hidden" id="btnCropRestoreOriginal">Kembalikan Foto Asli</button>
+          <button type="button" class="btn btn-xs btn-ghost hidden" id="btnCropRestoreOriginal">Kembalikan Asli</button>
         </div>
       </div>
       <div class="crop-body">
@@ -451,7 +681,7 @@
         <div class="crop-nav-info muted" id="cropQueueInfo"></div>
         <div class="crop-footer-actions">
           <button type="button" class="btn btn-secondary" id="btnCropCancel">Batal</button>
-          <button type="button" class="btn btn-secondary hidden" id="btnCropApplyNext">Simpan &amp; Lanjut &rarr;</button>
+          <button type="button" class="btn btn-secondary hidden" id="btnCropApplyNext">Simpan &amp; Lanjut</button>
           <button type="button" class="btn btn-primary" id="btnCropApply">Terapkan Crop</button>
         </div>
       </div>
@@ -459,43 +689,56 @@
   </div>
 
   <!-- MODAL: Lightbox Detail Foto + Face Boxes -->
-  <div class="lightbox-backdrop hidden" id="lightboxModal">
+  <div class="lightbox-backdrop hidden" id="lightboxModal" role="dialog" aria-modal="true" aria-label="Pratinjau Foto dan Deteksi Wajah">
     <div class="lightbox-shell">
       <div class="lightbox-stage">
         <div class="lightbox-topbar">
-          <div class="lightbox-title" id="lbFilename">IMG_001.jpg</div>
+          <div class="lightbox-title-group">
+            <span class="lightbox-counter" id="lbPhotoCounter">1 / 1</span>
+            <div class="lightbox-title" id="lbFilename">IMG_001.jpg</div>
+          </div>
           <div class="lightbox-controls">
             <label class="lb-toggle">
               <input type="checkbox" id="lbShowBoxes" checked />
-              <span>Tampilkan Kotak Wajah</span>
+              <span>Kotak Wajah</span>
             </label>
-            <button class="lb-btn" id="btnLbOpenExplorer" title="Buka lokasi file di Windows Explorer">Buka di Explorer</button>
-            <button class="lb-btn close" id="btnLbClose" title="Tutup (Esc)">&times;</button>
+            <button type="button" class="lb-btn" id="btnLbOpenExplorer" title="Buka lokasi file di Windows Explorer">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+              <span>Buka di Explorer</span>
+            </button>
+            <button type="button" class="lb-btn close" id="btnLbClose" title="Tutup (Esc)" aria-label="Tutup lightbox">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            </button>
           </div>
         </div>
 
         <div class="lightbox-canvas">
-          <button class="lb-nav prev" id="btnLbPrev" title="Foto Sebelumnya (&larr;)">&#8249;</button>
+          <button type="button" class="lb-nav prev" id="btnLbPrev" title="Foto Sebelumnya" aria-label="Foto sebelumnya">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
           <div class="lb-image-wrap" id="lbImageWrap">
-            <img id="lbImage" src="" alt="Preview Foto" />
+            <img id="lbImage" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Pratinjau Foto" />
             <div class="lb-boxes-layer" id="lbBoxesLayer"></div>
           </div>
-          <button class="lb-nav next" id="btnLbNext" title="Foto Berikutnya (&rarr;)">&#8250;</button>
+          <button type="button" class="lb-nav next" id="btnLbNext" title="Foto Berikutnya" aria-label="Foto berikutnya">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
         </div>
       </div>
 
       <aside class="lightbox-sidebar">
         <div class="lb-section">
-          <h4>Informasi Foto</h4>
+          <h3>Informasi Foto</h3>
           <div class="meta-list">
             <div class="meta-row"><span>Folder Kegiatan</span><strong id="lbParentFolder">-</strong></div>
-            <div class="meta-row"><span>Resolusi</span><strong id="lbResolution">-</strong></div>
+            <div class="meta-row"><span>Resolusi</span><strong class="mono-num" id="lbResolution">-</strong></div>
             <div class="meta-row"><span>Lokasi File</span><code id="lbFilePath" class="path-code">-</code></div>
           </div>
         </div>
 
         <div class="lb-section">
-          <h4>Wajah Terdeteksi (<span id="lbFaceCount">0</span>)</h4>
+          <h3>Wajah Terdeteksi (<span id="lbFaceCount">0</span>)</h3>
+          <p class="lb-faces-hint muted">Klik kotak wajah di foto untuk memilih, lalu daftarkan langsung sebagai orang baru atau tandai ke orang terdaftar.</p>
           <div id="lbFacesList" class="lb-faces-list"></div>
         </div>
       </aside>
@@ -503,7 +746,7 @@
   </div>
 
   <!-- Toast Container -->
-  <div id="toastContainer" class="toast-container"></div>
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
   <script src="/static/app.js"></script>
 </body>

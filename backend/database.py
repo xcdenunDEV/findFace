@@ -124,8 +124,10 @@ def init_db() -> None:
 
             CREATE INDEX IF NOT EXISTS idx_photos_source_folder ON photos(source_folder_id);
             CREATE INDEX IF NOT EXISTS idx_photos_parent_folder ON photos(parent_folder_name);
+            CREATE INDEX IF NOT EXISTS idx_photos_order ON photos(parent_folder_name COLLATE NOCASE, filename COLLATE NOCASE);
             CREATE INDEX IF NOT EXISTS idx_faces_photo ON detected_faces(photo_id);
             CREATE INDEX IF NOT EXISTS idx_faces_matched_person ON detected_faces(matched_person_id);
+            CREATE INDEX IF NOT EXISTS idx_faces_matched_photo ON detected_faces(matched_person_id, photo_id);
             CREATE INDEX IF NOT EXISTS idx_refs_person ON person_references(person_id);
             """
         )
@@ -322,3 +324,107 @@ def get_dashboard_stats() -> Dict[str, Any]:
             "similarity_threshold": get_similarity_threshold(),
             "last_export_dir": get_setting("last_export_dir", ""),
         }
+
+
+def cleanup_and_optimize_db(thumbs_dir: Path, faces_dir: Path, face_previews_dir: Path) -> Dict[str, Any]:
+    """Remove orphaned cache files (thumbs, face crops, face previews) and run SQLite VACUUM."""
+    before_db_bytes = DB_PATH.stat().st_size if DB_PATH.exists() else 0
+
+    with db_cursor() as (_, cur):
+        valid_thumbs = {
+            r[0] for r in cur.execute("SELECT thumb_path FROM photos WHERE thumb_path IS NOT NULL AND thumb_path != ''").fetchall()
+        }
+        valid_faces = {
+            r[0] for r in cur.execute("SELECT face_crop_path FROM person_references WHERE face_crop_path IS NOT NULL AND face_crop_path != ''").fetchall()
+        }
+        valid_avatars = {
+            r[0] for r in cur.execute("SELECT avatar_path FROM people WHERE avatar_path IS NOT NULL AND avatar_path != ''").fetchall()
+        }
+        valid_face_files = valid_faces | valid_avatars
+        valid_face_ids = {
+            int(r[0]) for r in cur.execute("SELECT id FROM detected_faces").fetchall()
+        }
+
+    removed_thumbs = 0
+    removed_faces = 0
+    removed_previews = 0
+    freed_cache_bytes = 0
+
+    if thumbs_dir.exists():
+        for p in thumbs_dir.iterdir():
+            if p.is_file() and p.name not in valid_thumbs:
+                try:
+                    sz = p.stat().st_size
+                    p.unlink()
+                    removed_thumbs += 1
+                    freed_cache_bytes += sz
+                except OSError:
+                    pass
+
+    if faces_dir.exists():
+        for p in faces_dir.iterdir():
+            if p.is_file() and p.name not in valid_face_files:
+                try:
+                    sz = p.stat().st_size
+                    p.unlink()
+                    removed_faces += 1
+                    freed_cache_bytes += sz
+                except OSError:
+                    pass
+
+    if face_previews_dir.exists():
+        for p in face_previews_dir.iterdir():
+            if not p.is_file():
+                continue
+            # Preview filename pattern: f{face_id}_p{photo_id}.jpg
+            keep = False
+            stem = p.stem
+            if stem.startswith("f") and "_p" in stem:
+                fid_part = stem[1 : stem.index("_p")]
+                if fid_part.isdigit() and int(fid_part) in valid_face_ids:
+                    keep = True
+            if not keep:
+                try:
+                    sz = p.stat().st_size
+                    p.unlink()
+                    removed_previews += 1
+                    freed_cache_bytes += sz
+                except OSError:
+                    pass
+
+    # Run SQLite PRAGMA optimize + WAL checkpoint + VACUUM outside transaction
+    with _db_lock:
+        conn = get_connection()
+        try:
+            conn.isolation_level = None
+            conn.execute("PRAGMA optimize;")
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            conn.execute("VACUUM;")
+        finally:
+            conn.close()
+
+    after_db_bytes = DB_PATH.stat().st_size if DB_PATH.exists() else 0
+    db_saved_bytes = max(0, before_db_bytes - after_db_bytes)
+
+    return {
+        "removed_thumbs": removed_thumbs,
+        "removed_faces": removed_faces,
+        "removed_previews": removed_previews,
+        "freed_cache_mb": round(freed_cache_bytes / (1024 * 1024), 2),
+        "db_before_mb": round(before_db_bytes / (1024 * 1024), 1),
+        "db_after_mb": round(after_db_bytes / (1024 * 1024), 1),
+        "db_saved_mb": round(db_saved_bytes / (1024 * 1024), 2),
+    }
+
+
+def backup_sqlite_to_path(dest_db_path: Path) -> None:
+    """Safely snapshot SQLite database (WAL-safe) using sqlite3 online backup API."""
+    dest_db_path.parent.mkdir(parents=True, exist_ok=True)
+    with _db_lock:
+        src = get_connection()
+        dst = sqlite3.connect(str(dest_db_path))
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()

@@ -1,0 +1,421 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-26T10:42:00Z",
+  "title": "Design System: FindFace Lokal",
+  "extensions": {
+    "colorMeta": {
+      "signal-cobalt": {
+        "role": "primary",
+        "displayName": "Signal Cobalt",
+        "canonical": "#1d4ed8",
+        "tonalRamp": ["#0f1b42", "#172d6e", "#1c3fa0", "#1d4ed8", "#3b6df0", "#7398f7", "#b4cbfc", "#eef3fe"]
+      },
+      "cobalt-deep": {
+        "role": "primary",
+        "displayName": "Cobalt Deep",
+        "canonical": "#1e40af",
+        "tonalRamp": ["#101a3b", "#172963", "#1c368d", "#1e40af", "#3a5dd0", "#728ee8", "#b2c2f7", "#edf1fe"]
+      },
+      "cobalt-wash": {
+        "role": "primary",
+        "displayName": "Cobalt Wash",
+        "canonical": "#e8effe",
+        "tonalRamp": ["#181f30", "#283552", "#3d517c", "#5873ad", "#809ad4", "#adc1ec", "#d3e0fa", "#e8effe"]
+      },
+      "cobalt-rule": {
+        "role": "primary",
+        "displayName": "Cobalt Rule",
+        "canonical": "#93b4fa",
+        "tonalRamp": ["#151d33", "#23335c", "#354e8d", "#4b6fc4", "#6b90ea", "#93b4fa", "#c2d6fd", "#eef4fe"]
+      },
+      "verified-emerald": {
+        "role": "secondary",
+        "displayName": "Verified Emerald",
+        "canonical": "#15803d",
+        "tonalRamp": ["#0c2616", "#104324", "#146232", "#15803d", "#29a356", "#5bc47f", "#a3e0b6", "#ebf8ef"]
+      },
+      "emerald-wash": {
+        "role": "secondary",
+        "displayName": "Emerald Wash",
+        "canonical": "#e6f6ec",
+        "tonalRamp": ["#14241a", "#223d2c", "#345c43", "#4c8060", "#74a887", "#a3ccb2", "#cde8d6", "#e6f6ec"]
+      },
+      "emerald-rule": {
+        "role": "secondary",
+        "displayName": "Emerald Rule",
+        "canonical": "#86d6a2",
+        "tonalRamp": ["#122619", "#1d422a", "#2b653f", "#3f8d5b", "#5db57d", "#86d6a2", "#bbe9ca", "#edf9f1"]
+      },
+      "alert-crimson": {
+        "role": "secondary",
+        "displayName": "Alert Crimson",
+        "canonical": "#b91c1c",
+        "tonalRamp": ["#360d0d", "#5e1212", "#8b1717", "#b91c1c", "#da4141", "#ea7979", "#f6b5b5", "#fdeded"]
+      },
+      "crimson-wash": {
+        "role": "secondary",
+        "displayName": "Crimson Wash",
+        "canonical": "#fdecec",
+        "tonalRamp": ["#2e1818", "#4f2a2a", "#784141", "#a35e5e", "#c98585", "#e3b0b0", "#f3d4d4", "#fdecec"]
+      },
+      "crimson-rule": {
+        "role": "secondary",
+        "displayName": "Crimson Rule",
+        "canonical": "#f0a7a7",
+        "tonalRamp": ["#301616", "#542525", "#813a3a", "#b05454", "#d67b7b", "#f0a7a7", "#f7cece", "#fdf0f0"]
+      },
+      "caution-ochre": {
+        "role": "secondary",
+        "displayName": "Caution Ochre",
+        "canonical": "#b45309",
+        "tonalRamp": ["#331906", "#5b2b08", "#873f0a", "#b45309", "#d87724", "#eba159", "#f6cc9e", "#fdf4e8"]
+      },
+      "ochre-wash": {
+        "role": "secondary",
+        "displayName": "Ochre Wash",
+        "canonical": "#fef4dd",
+        "tonalRamp": ["#2d2211", "#4e3c1f", "#755b30", "#9e7d47", "#c4a36d", "#dfc699", "#f2e0be", "#fef4dd"]
+      },
+      "alabaster-canvas": {
+        "role": "neutral",
+        "displayName": "Alabaster Canvas",
+        "canonical": "#f2f3f0",
+        "tonalRamp": ["#212220", "#383a36", "#555852", "#757971", "#999d95", "#bcbfb8", "#dbddd8", "#f2f3f0"]
+      },
+      "gallery-paper": {
+        "role": "neutral",
+        "displayName": "Gallery Paper",
+        "canonical": "#fafbf9",
+        "tonalRamp": ["#222321", "#3a3c38", "#575a54", "#787c74", "#9ca098", "#bfc2bb", "#e0e2dd", "#fafbf9"]
+      },
+      "plinth-white": {
+        "role": "neutral",
+        "displayName": "Plinth White",
+        "canonical": "#ffffff",
+        "tonalRamp": ["#222222", "#3b3b3b", "#595959", "#7a7a7a", "#9e9e9e", "#c2c2c2", "#e3e3e3", "#ffffff"]
+      },
+      "stone-recess": {
+        "role": "neutral",
+        "displayName": "Stone Recess",
+        "canonical": "#ebede9",
+        "tonalRamp": ["#20221e", "#373a34", "#535850", "#73786f", "#979c93", "#babfb6", "#d7dbd4", "#ebede9"]
+      },
+      "stone-hover": {
+        "role": "neutral",
+        "displayName": "Stone Hover",
+        "canonical": "#e6e9e4",
+        "tonalRamp": ["#1f221e", "#363a33", "#51574e", "#70776c", "#949b8f", "#b7beb2", "#d3d8cf", "#e6e9e4"]
+      },
+      "hairline-mist": {
+        "role": "neutral",
+        "displayName": "Hairline Mist",
+        "canonical": "#d8dbd6",
+        "tonalRamp": ["#1f211e", "#353933", "#50564e", "#6f756c", "#92988f", "#b6bbb3", "#d8dbd6", "#eff1ee"]
+      },
+      "ledger-rule": {
+        "role": "neutral",
+        "displayName": "Ledger Rule",
+        "canonical": "#bfc5bc",
+        "tonalRamp": ["#1d211b", "#333930", "#4c5448", "#697365", "#8a9485", "#aeb7aa", "#bfc5bc", "#edf0eb"]
+      },
+      "ink-primary": {
+        "role": "neutral",
+        "displayName": "Ink Primary",
+        "canonical": "#14171a",
+        "tonalRamp": ["#14171a", "#262b31", "#3e464f", "#5b6570", "#7f8994", "#a7b0ba", "#d0d6dc", "#f0f2f4"]
+      },
+      "slate-body": {
+        "role": "neutral",
+        "displayName": "Slate Body",
+        "canonical": "#414850",
+        "tonalRamp": ["#16191d", "#292e35", "#414850", "#5f6873", "#828c97", "#aab2bc", "#d1d7dd", "#f0f2f5"]
+      },
+      "graphite-muted": {
+        "role": "neutral",
+        "displayName": "Graphite Muted",
+        "canonical": "#586069",
+        "tonalRamp": ["#181b1f", "#2c3138", "#434a53", "#586069", "#7b848e", "#a4acb5", "#cdd2d8", "#eff1f3"]
+      },
+      "charcoal-rail": {
+        "role": "neutral",
+        "displayName": "Charcoal Rail",
+        "canonical": "#14171a",
+        "tonalRamp": ["#14171a", "#262b31", "#3e464f", "#5b6570", "#7f8994", "#a7b0ba", "#d0d6dc", "#f0f2f4"]
+      },
+      "rail-slate": {
+        "role": "neutral",
+        "displayName": "Rail Slate",
+        "canonical": "#1b1f25",
+        "tonalRamp": ["#12151a", "#1b1f25", "#323944", "#4f5866", "#747e8e", "#9ea7b4", "#cad0d8", "#eef0f3"]
+      },
+      "rail-elevated": {
+        "role": "neutral",
+        "displayName": "Rail Elevated",
+        "canonical": "#232830",
+        "tonalRamp": ["#13161b", "#232830", "#39414e", "#566070", "#7b8596", "#a4adb9", "#ced4dc", "#eff1f4"]
+      },
+      "rail-hairline": {
+        "role": "neutral",
+        "displayName": "Rail Hairline",
+        "canonical": "#2a3038",
+        "tonalRamp": ["#14181d", "#2a3038", "#414955", "#5e6877", "#838d9c", "#acb4c0", "#d3d8df", "#f1f3f5"]
+      },
+      "rail-alabaster": {
+        "role": "neutral",
+        "displayName": "Rail Alabaster",
+        "canonical": "#f3f4f2",
+        "tonalRamp": ["#212221", "#393b38", "#565854", "#767974", "#9a9d98", "#bdbfbb", "#dcddd9", "#f3f4f2"]
+      },
+      "rail-pewter": {
+        "role": "neutral",
+        "displayName": "Rail Pewter",
+        "canonical": "#b7bfc9",
+        "tonalRamp": ["#191d22", "#2e353e", "#48525f", "#667282", "#8a96a6", "#b7bfc9", "#d4dae1", "#f1f3f6"]
+      },
+      "rail-ash": {
+        "role": "neutral",
+        "displayName": "Rail Ash",
+        "canonical": "#9099a6",
+        "tonalRamp": ["#181b21", "#2c323c", "#454e5d", "#626e80", "#9099a6", "#aeb6c2", "#d2d7df", "#f0f2f5"]
+      }
+    },
+    "typographyMeta": {
+      "view-title": {
+        "displayName": "View Title",
+        "purpose": "Primary H1 page headers across People, Scan, and Sort views."
+      },
+      "telemetry": {
+        "displayName": "Telemetry Figure",
+        "purpose": "Tabular KPI numbers inside the 4-cell top archive strip."
+      },
+      "modal-title": {
+        "displayName": "Modal Title",
+        "purpose": "Dialog titles for person registration and interactive face cropping."
+      },
+      "section-title": {
+        "displayName": "Section Title",
+        "purpose": "Activity folder headers, card headings, source folder titles, and brand wordmark."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default Indonesian workspace copy, helper descriptions, and empty-state guidance."
+      },
+      "control": {
+        "displayName": "Control",
+        "purpose": "Buttons, form inputs, dropdown selects, toast notices, and navigation labels."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Compact telemetry captions, segmented control buttons, folder counters, and uppercase lightbox headers."
+      },
+      "badge": {
+        "displayName": "Badge",
+        "purpose": "Sidebar navigation counters, photo overlay face pills, and lightbox similarity tags."
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "Windows file paths, export folder formulas, crop pixel dimensions, and the slash search keycap."
+      }
+    },
+    "shadows": [
+      {
+        "name": "shadow-modal",
+        "value": "0 24px 56px rgba(15, 19, 24, 0.28)",
+        "purpose": "Floating elevation for registration and interactive face cropper modal dialogs."
+      },
+      {
+        "name": "shadow-toast",
+        "value": "0 12px 30px rgba(15, 19, 24, 0.24)",
+        "purpose": "Floating elevation for ephemeral bottom-right toast notifications."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out",
+        "value": "cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Primary exponential ease-out curve for all color, border, progress, drawer, and image transitions."
+      },
+      {
+        "name": "duration-micro",
+        "value": "140ms",
+        "purpose": "Segmented buttons, pagination controls, checklist rows, lightbox face boxes, and modal close hover transitions."
+      },
+      {
+        "name": "duration-control",
+        "value": "150ms",
+        "purpose": "Buttons, nav items, search box focus, inputs, dropzones, and portrait filter chips."
+      },
+      {
+        "name": "duration-card-border",
+        "value": "160ms",
+        "purpose": "Photo card perimeter border tightening from Hairline Mist to Ink Primary on hover."
+      },
+      {
+        "name": "duration-toast",
+        "value": "180ms",
+        "purpose": "Toast fadeUp entry (translateY 6px to 0) using --ease-out."
+      },
+      {
+        "name": "duration-drawer",
+        "value": "200ms",
+        "purpose": "Mobile Charcoal Rail off-canvas slide transition at <=860px."
+      },
+      {
+        "name": "duration-media",
+        "value": "220ms",
+        "purpose": "Photo thumbnail scale(1.03) hover zoom and scan progress bar width interpolation."
+      },
+      {
+        "name": "reduced-motion",
+        "value": "0.01ms",
+        "purpose": "Collapses all animations, transitions, and photo hover scale under prefers-reduced-motion: reduce."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "tablet-wide",
+        "value": "1120px"
+      },
+      {
+        "name": "drawer-collapse",
+        "value": "860px"
+      },
+      {
+        "name": "mobile",
+        "value": "680px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Signal Cobalt trigger reserved for primary workstation actions such as registering people or launching folder export.",
+      "html": "<button type=\"button\" class=\"ds-btn-primary\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" aria-hidden=\"true\"><path d=\"M12 5v14\"/><path d=\"M5 12h14\"/></svg><span>Daftarkan Orang</span></button>",
+      "css": ".ds-btn-primary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--primary, #1d4ed8); border-radius: var(--radius-sm, 6px); padding: 8px 14px; font-family: var(--font-sans, 'Schibsted Grotesk', 'Segoe UI', system-ui, sans-serif); font-size: 13px; font-weight: 600; line-height: 1.25; background: var(--primary, #1d4ed8); color: #ffffff; cursor: pointer; transition: background 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-primary:hover { background: var(--primary-hover, #1e40af); border-color: var(--primary-hover, #1e40af); } .ds-btn-primary:active { background: #1a3799; border-color: #1a3799; } .ds-btn-primary:focus-visible { outline: 2px solid var(--primary, #1d4ed8); outline-offset: 2px; }"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Plinth White architectural control framed by a 1px Ledger Rule border for secondary commands like quick scanning or folder browsing.",
+      "html": "<button type=\"button\" class=\"ds-btn-secondary\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8\"/><path d=\"M21 3v5h-5\"/></svg><span>Pindai Foto</span></button>",
+      "css": ".ds-btn-secondary { display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--border-strong, #bfc5bc); border-radius: var(--radius-sm, 6px); padding: 8px 14px; font-family: var(--font-sans, 'Schibsted Grotesk', 'Segoe UI', system-ui, sans-serif); font-size: 13px; font-weight: 600; line-height: 1.25; background: var(--surface-pure, #ffffff); color: var(--text, #14171a); cursor: pointer; transition: background 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-btn-secondary:hover { background: var(--surface-hover, #e6e9e4); border-color: #a8b0a5; } .ds-btn-secondary:active { background: #dce0d9; border-color: var(--border-ink, #14171a); } .ds-btn-secondary:focus-visible { outline: 2px solid var(--primary, #1d4ed8); outline-offset: 2px; }"
+    },
+    {
+      "name": "Dark Ink Navigation Item",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "Sidebar menu item set on the Charcoal Rail with stroke-1.8 icon and tabular archive counter badge.",
+      "html": "<div class=\"ds-rail-wrap\"><button type=\"button\" class=\"ds-nav-item ds-nav-active\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><circle cx=\"8.5\" cy=\"8.5\" r=\"1.5\"/><path d=\"m21 15-5-5L5 21\"/></svg><span class=\"ds-nav-label\">Galeri Foto</span><span class=\"ds-nav-badge\">7.402</span></button><button type=\"button\" class=\"ds-nav-item\"><svg width=\"18\" height=\"18\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2\"/><circle cx=\"9\" cy=\"7\" r=\"4\"/><path d=\"M22 21v-2a4 4 0 0 0-3-3.87\"/><path d=\"M16 3.13a4 4 0 0 1 0 7.75\"/></svg><span class=\"ds-nav-label\">Orang &amp; Wajah</span><span class=\"ds-nav-badge\">12</span></button></div>",
+      "css": ".ds-rail-wrap { background: var(--rail-bg, #14171a); padding: 12px; border-radius: var(--radius, 8px); display: flex; flex-direction: column; gap: 3px; width: 224px; font-family: var(--font-sans, 'Schibsted Grotesk', 'Segoe UI', system-ui, sans-serif); } .ds-nav-item { display: flex; align-items: center; gap: 11px; width: 100%; border: 1px solid transparent; background: transparent; color: var(--rail-secondary, #b7bfc9); font-size: 13.5px; font-weight: 500; padding: 9px 11px; border-radius: var(--radius-sm, 6px); cursor: pointer; text-align: left; transition: background 150ms cubic-bezier(0.22, 1, 0.36, 1), color 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-nav-item:hover { background: var(--rail-surface, #1b1f25); color: #ffffff; } .ds-nav-item:active { background: var(--rail-hover, #232830); } .ds-nav-item:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; } .ds-nav-active { background: var(--rail-hover, #232830); border-color: #343c47; color: #ffffff; font-weight: 600; } .ds-nav-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-nav-badge { margin-left: auto; background: var(--rail-surface, #1b1f25); border: 1px solid var(--rail-border, #2a3038); color: var(--rail-secondary, #b7bfc9); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 1px 7px; border-radius: 4px; } .ds-nav-active .ds-nav-badge { background: var(--primary, #1d4ed8); border-color: var(--primary, #1d4ed8); color: #ffffff; }"
+    },
+    {
+      "name": "Global Search Input",
+      "kind": "input",
+      "refersTo": "input-search",
+      "description": "Recessed topbar search input with inline SVG lens, slash shortcut keycap, and Plinth White focus elevation.",
+      "html": "<div class=\"ds-search-box\"><svg width=\"16\" height=\"16\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"11\" cy=\"11\" r=\"8\"/><path d=\"m21 21-4.3-4.3\"/></svg><input type=\"text\" class=\"ds-search-input\" placeholder=\"Cari nama file atau folder kegiatan...\" aria-label=\"Cari foto atau folder kegiatan\" /><kbd class=\"ds-search-kbd\">/</kbd></div>",
+      "css": ".ds-search-box { width: 360px; max-width: 100%; height: 36px; display: flex; align-items: center; gap: 9px; background: var(--surface-subtle, #ebede9); border: 1px solid var(--border, #d8dbd6); border-radius: var(--radius-sm, 6px); padding: 0 12px; color: var(--text-muted, #586069); transition: background 150ms cubic-bezier(0.22, 1, 0.36, 1), border-color 150ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-search-box:hover { border-color: var(--border-strong, #bfc5bc); } .ds-search-box:focus-within { background: var(--surface-pure, #ffffff); border-color: var(--primary, #1d4ed8); } .ds-search-input { border: none; background: transparent; outline: none; flex: 1; min-width: 0; font-family: var(--font-sans, 'Schibsted Grotesk', 'Segoe UI', system-ui, sans-serif); font-size: 13.5px; color: var(--text, #14171a); caret-color: var(--primary, #1d4ed8); } .ds-search-input::placeholder { color: var(--text-muted, #586069); } .ds-search-kbd { font-family: var(--font-mono, 'JetBrains Mono', Consolas, monospace); font-size: 11px; color: var(--text-muted, #586069); background: var(--surface, #fafbf9); border: 1px solid var(--border-strong, #bfc5bc); border-radius: 4px; padding: 0 5px; line-height: 18px; }"
+    },
+    {
+      "name": "People Portrait Filter Chip",
+      "kind": "chip",
+      "refersTo": "person-chip",
+      "description": "Horizontal portrait pill with circular face avatar and tabular photo count used for multi-person gallery filtering.",
+      "html": "<div class=\"ds-chip-row\"><button type=\"button\" class=\"ds-person-chip ds-person-selected\"><span class=\"ds-chip-avatar\" aria-hidden=\"true\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M5.5 20a6.5 6.5 0 0 1 13 0\"/></svg></span><span class=\"ds-chip-meta\"><span class=\"ds-chip-name\">Budi Santoso</span><span class=\"ds-chip-count\">428 foto</span></span></button><button type=\"button\" class=\"ds-person-chip\"><span class=\"ds-chip-avatar\" aria-hidden=\"true\"><svg width=\"20\" height=\"20\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><circle cx=\"12\" cy=\"8\" r=\"4\"/><path d=\"M5.5 20a6.5 6.5 0 0 1 13 0\"/></svg></span><span class=\"ds-chip-meta\"><span class=\"ds-chip-name\">Siti Rahma</span><span class=\"ds-chip-count\">192 foto</span></span></button></div>",
+      "css": ".ds-chip-row { display: flex; gap: 8px; flex-wrap: wrap; font-family: var(--font-sans, 'Schibsted Grotesk', 'Segoe UI', system-ui, sans-serif); } .ds-person-chip { display: inline-flex; align-items: center; gap: 9px; cursor: pointer; border: 1px solid var(--border, #d8dbd6); background: var(--surface-pure, #ffffff); padding: 4px 12px 4px 5px; border-radius: 999px; text-align: left; transition: border-color 150ms cubic-bezier(0.22, 1, 0.36, 1), background 150ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-person-chip:hover { border-color: var(--border-strong, #bfc5bc); background: var(--surface-hover, #e6e9e4); } .ds-person-chip:active { background: var(--primary-soft, #e8effe); border-color: var(--primary, #1d4ed8); } .ds-person-chip:focus-visible { outline: 2px solid var(--primary, #1d4ed8); outline-offset: 2px; } .ds-person-selected { border-color: var(--primary, #1d4ed8); background: var(--primary-soft, #e8effe); } .ds-chip-avatar { width: 34px; height: 34px; border-radius: 50%; border: 1.5px solid var(--border, #d8dbd6); background: var(--surface-subtle, #ebede9); color: var(--text-secondary, #414850); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; } .ds-person-selected .ds-chip-avatar { border-color: var(--primary, #1d4ed8); color: var(--primary, #1d4ed8); } .ds-chip-meta { display: flex; flex-direction: column; line-height: 1.2; } .ds-chip-name { font-size: 12.5px; font-weight: 600; color: var(--text, #14171a); } .ds-person-selected .ds-chip-name { color: var(--primary, #1d4ed8); } .ds-chip-count { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--text-muted, #586069); }"
+    },
+    {
+      "name": "Segmented View-Size & Pagination Bar",
+      "kind": "custom",
+      "refersTo": "segmented-item",
+      "description": "Top-toolbar view-size selector (50 / 100 / 200 / Tampilkan semua) paired with compact tabular pagination controls.",
+      "html": "<div class=\"ds-toolbar-pack\"><div class=\"ds-segmented\" role=\"group\" aria-label=\"Jumlah foto ditampilkan\"><button type=\"button\" class=\"ds-seg-btn\">50</button><button type=\"button\" class=\"ds-seg-btn ds-seg-active\">100</button><button type=\"button\" class=\"ds-seg-btn\">200</button><button type=\"button\" class=\"ds-seg-btn\">Tampilkan semua</button></div><div class=\"ds-top-pagination\"><button type=\"button\" class=\"ds-pg-btn\" aria-label=\"Halaman sebelumnya\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m15 18-6-6 6-6\"/></svg></button><span class=\"ds-pg-indicator\">Hal 1 / 75</span><button type=\"button\" class=\"ds-pg-btn\" aria-label=\"Halaman berikutnya\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m9 18 6-6-6-6\"/></svg></button></div></div>",
+      "css": ".ds-toolbar-pack { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--surface, #fafbf9); border: 1px solid var(--border, #d8dbd6); border-radius: var(--radius, 8px); padding: 8px 12px; font-family: var(--font-sans, 'Schibsted Grotesk', 'Segoe UI', system-ui, sans-serif); } .ds-segmented { display: inline-flex; background: var(--surface-subtle, #ebede9); border: 1px solid var(--border-strong, #bfc5bc); border-radius: var(--radius-sm, 6px); overflow: hidden; } .ds-seg-btn { border: none; border-right: 1px solid var(--border, #d8dbd6); background: transparent; padding: 5px 10px; font-family: inherit; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-secondary, #414850); cursor: pointer; transition: background 140ms cubic-bezier(0.22, 1, 0.36, 1), color 140ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-seg-btn:last-child { border-right: none; } .ds-seg-btn:hover:not(.ds-seg-active) { background: var(--surface-hover, #e6e9e4); color: var(--text, #14171a); } .ds-seg-btn:focus-visible { outline: 2px solid var(--primary, #1d4ed8); outline-offset: -2px; } .ds-seg-active { background: var(--text, #14171a); color: #ffffff; } .ds-top-pagination { display: inline-flex; align-items: center; gap: 4px; padding-left: 8px; border-left: 1px solid var(--border, #d8dbd6); } .ds-pg-btn { width: 30px; height: 30px; border: 1px solid var(--border-strong, #bfc5bc); border-radius: var(--radius-sm, 6px); background: var(--surface-pure, #ffffff); color: var(--text, #14171a); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: background 140ms cubic-bezier(0.22, 1, 0.36, 1), border-color 140ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-pg-btn:hover { background: var(--surface-hover, #e6e9e4); border-color: var(--border-ink, #14171a); } .ds-pg-btn:active { background: var(--surface-subtle, #ebede9); } .ds-pg-btn:focus-visible { outline: 2px solid var(--primary, #1d4ed8); outline-offset: 2px; } .ds-pg-indicator { font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text, #14171a); padding: 0 6px; white-space: nowrap; }"
+    },
+    {
+      "name": "Unified Telemetry Strip",
+      "kind": "card",
+      "refersTo": "telemetry-cell",
+      "description": "Flat 4-column archive summary band divided by 1px Hairline Mist rules with right-aligned tabular figures.",
+      "html": "<div class=\"ds-stats-strip\"><div class=\"ds-stat-cell\"><span class=\"ds-stat-lbl\">Total Foto Terindeks</span><span class=\"ds-stat-num\">7.402</span></div><div class=\"ds-stat-cell\"><span class=\"ds-stat-lbl\">Foto Cocok Wajah</span><span class=\"ds-stat-num ds-stat-accent\">1.846</span></div><div class=\"ds-stat-cell\"><span class=\"ds-stat-lbl\">Wajah Terdeteksi</span><span class=\"ds-stat-num\">14.219</span></div><div class=\"ds-stat-cell\"><span class=\"ds-stat-lbl\">Orang Terdaftar</span><span class=\"ds-stat-num\">12</span></div></div>",
+      "css": ".ds-stats-strip { display: grid; grid-template-columns: repeat(4, minmax(140px, 1fr)); background: var(--surface, #fafbf9); border: 1px solid var(--border, #d8dbd6); border-radius: var(--radius, 8px); overflow: hidden; font-family: var(--font-sans, 'Schibsted Grotesk', 'Segoe UI', system-ui, sans-serif); } .ds-stat-cell { padding: 11px 16px; display: flex; align-items: baseline; justify-content: space-between; gap: 10px; border-right: 1px solid var(--border, #d8dbd6); } .ds-stat-cell:last-child { border-right: none; } .ds-stat-lbl { font-size: 12px; font-weight: 500; color: var(--text-muted, #586069); } .ds-stat-num { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.025em; color: var(--text, #14171a); } .ds-stat-accent { color: var(--primary, #1d4ed8); }"
+    },
+    {
+      "name": "Exhibition Photo Card with Face Overlay",
+      "kind": "custom",
+      "refersTo": "photo-card",
+      "description": "4:3 catalog photo frame framed by a 1px Hairline Mist border, dark bottom gradient scrim, and Signal Cobalt face-match pills.",
+      "html": "<div class=\"ds-folder-demo\"><div class=\"ds-folder-head\"><div class=\"ds-folder-title-wrap\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.8\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2\"/></svg><span class=\"ds-folder-title\">Rapat_Koordinasi_2026</span></div><span class=\"ds-folder-count\">48 foto</span></div><button type=\"button\" class=\"ds-photo-card\"><svg class=\"ds-photo-canvas\" viewBox=\"0 0 400 300\" preserveAspectRatio=\"xMidYMid slice\" aria-hidden=\"true\"><rect width=\"400\" height=\"300\" fill=\"#cfd4cc\"/><rect x=\"48\" y=\"36\" width=\"112\" height=\"140\" fill=\"#b8bfb5\"/><circle cx=\"252\" cy=\"112\" r=\"36\" fill=\"#8b9389\"/><path d=\"M184 242c6-48 34-76 68-76s62 28 68 76\" fill=\"#757d73\"/></svg><span class=\"ds-photo-overlay\"><span class=\"ds-photo-badges\"><span class=\"ds-face-pill\">Budi Santoso</span><span class=\"ds-face-pill ds-face-extra\">+2</span></span><span class=\"ds-photo-name\">IMG_2048.JPG</span></span></button></div>",
+      "css": ".ds-folder-demo { width: 260px; font-family: var(--font-sans, 'Schibsted Grotesk', 'Segoe UI', system-ui, sans-serif); } .ds-folder-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 11px; padding: 4px 0 8px; border-bottom: 1.5px solid var(--border-ink, #14171a); color: var(--text-secondary, #414850); } .ds-folder-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; } .ds-folder-title { font-size: 14.5px; font-weight: 700; letter-spacing: -0.015em; color: var(--text, #14171a); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-folder-count { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; color: var(--text-secondary, #414850); background: var(--surface-subtle, #ebede9); border: 1px solid var(--border, #d8dbd6); padding: 1px 8px; border-radius: 4px; flex-shrink: 0; } .ds-photo-card { position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; padding: 0; background: var(--surface-subtle, #ebede9); border: 1px solid var(--border, #d8dbd6); border-radius: var(--radius-sm, 6px); overflow: hidden; cursor: pointer; text-align: left; transition: border-color 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-photo-card:hover { border-color: var(--border-ink, #14171a); } .ds-photo-card:active { border-color: var(--primary, #1d4ed8); } .ds-photo-card:focus-visible { outline: 2px solid var(--primary, #1d4ed8); outline-offset: 2px; } .ds-photo-canvas { width: 100%; height: 100%; display: block; transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-photo-card:hover .ds-photo-canvas { transform: scale(1.03); } .ds-photo-overlay { position: absolute; inset: 0; background: linear-gradient(to top, rgba(14, 17, 21, 0.84) 0%, rgba(14, 17, 21, 0.16) 44%, rgba(14, 17, 21, 0) 64%); display: flex; flex-direction: column; justify-content: flex-end; padding: 8px 9px; } .ds-photo-badges { display: flex; gap: 4px; margin-bottom: 4px; } .ds-face-pill { background: var(--primary, #1d4ed8); color: #ffffff; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 4px; line-height: 1.3; } .ds-face-extra { background: rgba(20, 23, 26, 0.86); border: 1px solid rgba(255, 255, 255, 0.24); } .ds-photo-name { color: rgba(244, 246, 248, 0.92); font-size: 11px; font-variant-numeric: tabular-nums; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "Galeri Kunsthalle",
+    "overview": "FindFace Lokal treats local face recognition and large-scale photo sorting like a Swiss exhibition catalog paired with Kunsthalle wayfinding signage. Built for mixed day-and-night desktop curation across thousands of local event photographs, the interface pairs a solid charcoal instrument rail with a calm, glare-free alabaster workspace so photographic subjects—not interface chrome—carry the color weight of the screen.\n\nEvery surface earns its boundary through disciplined 1px architectural lines, clear tonal stepping, and crisp tabular numbers rather than decorative soft drop shadows or glossy consumer-cloud pills. The system explicitly rejects generic gray-and-blue cloud gallery clones, stacked shadow cards, bottom-of-page pagination traps, emoji icons, and CDN-hosted webfonts. All typography, icons, and inspection tools are self-hosted and engineered for immediate offline scanning, rapid face verification in the darkroom lightbox, and predictable folder sorting.",
+    "keyCharacteristics": [
+      "Polarized two-tone workstation pairing a solid Charcoal Rail (`#14171a`) with a glare-free Alabaster Canvas (`#f2f3f0`) and Gallery Paper (`#fafbf9`) panels.",
+      "Single Signal Cobalt (`#1d4ed8`) accent reserved for primary actions, active selections, focus outlines, scan progress, and matched face badges.",
+      "Flat architectural hierarchy built on 1px hairline rules (`#d8dbd6`, `#bfc5bc`) and 1.5px Ink Primary (`#14171a`) folder dividers, reserving elevation shadows strictly for modals and toasts.",
+      "Self-hosted offline typography pairing variable `Schibsted Grotesk` with tabular figures (`tnum`) and `JetBrains Mono` strictly for file paths, formulas, and pixel dimensions.",
+      "Top-anchored workflow ergonomics keeping archive telemetry, horizontal portrait filters, view-size controls (`50 | 100 | 200 | Tampilkan semua`), and pagination reachable without scrolling."
+    ],
+    "rules": [
+      {
+        "name": "The Single Signal Accent Rule",
+        "body": "Signal Cobalt (`#1d4ed8`) is reserved exclusively for primary actions, active multi-select filters, focus rings, live scan progress, and matched face pills on photographs; neutral workspace switches such as segmented view-size controls use Ink Primary (`#14171a`) so blue never dilutes into background noise.",
+        "section": "colors"
+      },
+      {
+        "name": "The Anti-Glare Alabaster Rule",
+        "body": "All primary workspace zones sit on Alabaster Canvas (`#f2f3f0`) with Gallery Paper (`#fafbf9`) containers, reserving Plinth White (`#ffffff`) strictly for interactive inputs, selects, and buttons so long day-and-night archive sessions remain glare-free.",
+        "section": "colors"
+      },
+      {
+        "name": "The Polarized Rail Rule",
+        "body": "Persistent navigation, similarity threshold calibration, and local AI model health stay anchored inside the solid Charcoal Rail (`#14171a`), creating an unmistakable structural boundary between workstation instruments and the photographic catalog.",
+        "section": "colors"
+      },
+      {
+        "name": "The Tabular Ledger Rule",
+        "body": "Every numeric indicator—archive counts, page ranges, similarity percentages, reference quotas, and pixel dimensions—enforces `font-variant-numeric: tabular-nums` (`tnum`) so columns and live scan counters never shift horizontally while updating.",
+        "section": "typography"
+      },
+      {
+        "name": "The Honest Monospace Rule",
+        "body": "`JetBrains Mono` appears solely on machine-literal values (Windows paths, folder formulas, pixel dimensions, and the `/` search shortcut) and never as decorative technical styling on headings or prose.",
+        "section": "typography"
+      },
+      {
+        "name": "The One-Pixel Rule",
+        "body": "In-flow panels, controls, and grids never use drop shadows; spatial hierarchy is declared through 1px borders (`#d8dbd6` for containers, `#bfc5bc` for interactive controls) and a 1.5px Ink Primary (`#14171a`) rule beneath every activity folder header.",
+        "section": "elevation"
+      },
+      {
+        "name": "The Single Elevation Declaration Rule",
+        "body": "Floating modal dialogs declare depth through `--shadow-modal` without adding an outer 1px perimeter border, preventing muddy double-edged chrome over dark backdrops.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep every typography asset (`Schibsted Grotesk` and `JetBrains Mono`), icon (inline SVG with `1.8–2.2px` stroke), and UI script 100% local/self-hosted with zero external CDN dependencies.",
+      "Do preserve the polarized surface discipline: Charcoal Rail (`#14171a`) for global navigation and calibration, Alabaster Canvas (`#f2f3f0`) for workspace ground, Gallery Paper (`#fafbf9`) for panels, and Plinth White (`#ffffff`) for interactive inputs and controls.",
+      "Do reserve Signal Cobalt (`#1d4ed8`) for primary triggers, active selections, focus rings, scan progress, and matched face pills, while using Ink Primary (`#14171a`) for neutral active segmented switches.",
+      "Do apply `font-variant-numeric: tabular-nums` to every counter, photo range, page number, similarity percentage, and pixel dimension.",
+      "Do keep view-size controls (`50 | 100 | 200 | Tampilkan semua`) and page navigation pinned inside the sticky top gallery toolbar (`top: 58px`) so large archives require zero bottom scrolling.",
+      "Do separate activity folder groups with a `1.5px solid #14171a` underline and frame in-flow surfaces with `1px` borders (`#d8dbd6` or `#bfc5bc`) instead of drop shadows.",
+      "Do honor `@media (prefers-reduced-motion: reduce)` by collapsing transitions, animations, and photo hover zooms immediately.",
+      "Do keep all UI labels, status notices, and validation errors in clear Bahasa Indonesia naming both problem and recovery."
+    ],
+    "donts": [
+      "Don't add decorative drop shadows to cards, telemetry cells, toolbars, or photo tiles; reserve shadows strictly for `--shadow-modal` and `--shadow-toast`.",
+      "Don't stack a 1px border underneath a wide floating shadow; declare elevation once with either a border (in-flow) or a shadow (floating overlay).",
+      "Don't introduce bottom-of-page gallery pagination, generic blue-pill cloud-gallery styling, gradient text, backdrop-blur chrome, or one-sided accent bars on rounded containers.",
+      "Don't use `JetBrains Mono` for headings, labels, or prose—restrict monospace strictly to Windows paths, folder export formulas, pixel dimensions, and keyboard hints.",
+      "Don't use emoji or Unicode glyphs in place of crisp inline SVGs, and never fall back to external Google Fonts links or unstyled browser defaults for selection, caret, scrollbars, or focus rings.",
+      "Don't stretch or obscure the `4 / 3` photo frame or omit the dark bottom gradient scrim behind face pills on gallery cards."
+    ]
+  }
+}
