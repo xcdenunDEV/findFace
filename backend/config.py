@@ -19,6 +19,65 @@ IMAGE_EXTENSIONS = {
     ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tif", ".tiff", ".jfif"
 }
 
+# Supported video extensions (analyzed via local OpenCV VideoCapture)
+VIDEO_EXTENSIONS = {
+    ".mp4", ".mov", ".mkv", ".avi", ".wmv", ".m4v", ".3gp", ".webm", ".mts", ".m2ts"
+}
+
+# Quality Curation Presets (all metrics evaluated on normalized max-640px frame)
+QUALITY_PRESETS = {
+    "loose": {
+        "id": "loose",
+        "label": "Longgar",
+        "description": "Hanya menandai foto/video yang benar-benar parah (sangat blur, sangat gelap/silau, rusak, atau duplikat identik).",
+        "blur_unusable": 28.0,
+        "blur_review": 65.0,
+        "dark_unusable": 26.0,
+        "dark_review": 44.0,
+        "bright_unusable": 236.0,
+        "bright_review": 218.0,
+        "contrast_unusable": 12.0,
+        "contrast_review": 20.0,
+        "min_short_side": 240,
+        "dup_hamming_unusable": 2,
+        "dup_hamming_review": 5,
+    },
+    "balanced": {
+        "id": "balanced",
+        "label": "Seimbang",
+        "description": "Rekomendasi untuk arsip kegiatan & pribadi. Seimbang antara mendeteksi foto buram/gelap/duplikat dan menjaga foto aman.",
+        "blur_unusable": 45.0,
+        "blur_review": 100.0,
+        "dark_unusable": 34.0,
+        "dark_review": 54.0,
+        "bright_unusable": 228.0,
+        "bright_review": 208.0,
+        "contrast_unusable": 16.0,
+        "contrast_review": 26.0,
+        "min_short_side": 320,
+        "dup_hamming_unusable": 3,
+        "dup_hamming_review": 7,
+    },
+    "strict": {
+        "id": "strict",
+        "label": "Ketat",
+        "description": "Cocok untuk kurasi tajam dan hemat storage maksimal. Lebih sensitif terhadap sedikit goyang, redup, atau burst shot mirip.",
+        "blur_unusable": 75.0,
+        "blur_review": 150.0,
+        "dark_unusable": 44.0,
+        "dark_review": 66.0,
+        "bright_unusable": 218.0,
+        "bright_review": 196.0,
+        "contrast_unusable": 22.0,
+        "contrast_review": 34.0,
+        "min_short_side": 480,
+        "dup_hamming_unusable": 5,
+        "dup_hamming_review": 9,
+    },
+}
+
+DEFAULT_QUALITY_PRESET = "balanced"
+
 # Face detection & recognition ONNX models (100% free, local, offline after first download)
 # YuNet (OpenCV Zoo) for fast & accurate multi-face detection
 YUNET_MODEL_NAME = "face_detection_yunet_2023mar.onnx"

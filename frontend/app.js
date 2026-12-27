@@ -52,8 +52,101 @@ const ICONS = {
   folder: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`,
   folderOpen: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/></svg>`,
   crop: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/></svg>`,
+  copy: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+  check: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>`,
   close: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`,
 };
+
+// --- Copy Image to Clipboard (Browser PNG Clipboard API + Localhost Windows Fallback) ---
+
+function _loadImageElementForCopy(url) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.decoding = "async";
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Gagal memuat gambar untuk disalin."));
+    img.src = url;
+  });
+}
+
+function _imageToPngBlob(img) {
+  return new Promise((resolve, reject) => {
+    const w = img.naturalWidth || img.width;
+    const h = img.naturalHeight || img.height;
+    if (!w || !h) {
+      reject(new Error("Dimensi gambar tidak valid."));
+      return;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(img, 0, 0, w, h);
+    canvas.toBlob((blob) => {
+      if (blob) resolve(blob);
+      else reject(new Error("Gagal mengonversi gambar ke format clipboard PNG."));
+    }, "image/png");
+  });
+}
+
+async function copyImageToClipboard(imageUrl, filename = "gambar", fallbackPath = "", triggerBtn = null) {
+  const prevHtml = triggerBtn ? triggerBtn.innerHTML : null;
+  if (triggerBtn) triggerBtn.disabled = true;
+
+  const showSuccess = () => {
+    toast(`Gambar "${filename}" disalin ke clipboard (siap Ctrl+V).`, "success");
+    if (triggerBtn) {
+      triggerBtn.classList.add("copied");
+      const labelSpan = triggerBtn.querySelector("span");
+      if (labelSpan) {
+        triggerBtn.innerHTML = `${ICONS.check}<span>Tersalin!</span>`;
+      } else {
+        triggerBtn.innerHTML = ICONS.check;
+      }
+      setTimeout(() => {
+        triggerBtn.classList.remove("copied");
+        if (prevHtml !== null) triggerBtn.innerHTML = prevHtml;
+      }, 1500);
+    }
+  };
+
+  try {
+    // 1. Primary path: Browser Clipboard API (works on localhost/HTTPS & remote browsers)
+    if (navigator.clipboard && typeof navigator.clipboard.write === "function" && typeof ClipboardItem !== "undefined") {
+      try {
+        const img = await _loadImageElementForCopy(imageUrl);
+        const pngBlob = await _imageToPngBlob(img);
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": pngBlob })]);
+        showSuccess();
+        return true;
+      } catch (browserErr) {
+        // Fall through to localhost native fallback if available
+        if (!fallbackPath) throw browserErr;
+      }
+    }
+
+    // 2. Fallback path: Localhost Windows native clipboard
+    if (fallbackPath) {
+      await api("/api/system/copy-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: fallbackPath }),
+      });
+      showSuccess();
+      return true;
+    }
+
+    throw new Error("Browser memblokir salin gambar di konteks ini. Klik kanan pada foto lalu pilih Copy image.");
+  } catch (err) {
+    toast(err.message || "Gagal menyalin gambar ke clipboard.", "error");
+    return false;
+  } finally {
+    if (triggerBtn) triggerBtn.disabled = false;
+  }
+}
+
+window.copyImageToClipboard = copyImageToClipboard;
 
 // --- Utilities ---
 
@@ -162,6 +255,8 @@ function switchView(viewName) {
     renderSortChecklist();
     loadSortPreview();
     loadSortHistory();
+  } else if (viewName === "curation") {
+    window.CurationApp?.onEnterView();
   } else if (viewName === "settings") {
     loadModelSettings();
   }
@@ -207,6 +302,11 @@ async function refreshStatus() {
       }
     }
 
+    const curRunning = Boolean(
+      data.curation_analyze?.running || data.curation_sort?.running
+    );
+    window.CurationApp?.onStatusUpdate(data);
+
     if (wasRunning && !state.scan.running) {
       await Promise.all([loadPeople(), loadFolders()]);
       if (state.view === "gallery") await loadGallery();
@@ -219,7 +319,7 @@ async function refreshStatus() {
       }
     }
 
-    if (state.scan.running || !state.models.ready || state.models.switching) {
+    if (state.scan.running || !state.models.ready || state.models.switching || curRunning) {
       schedulePoll(900);
     } else {
       schedulePoll(0);
@@ -253,6 +353,8 @@ function updateStatsUI() {
   $("navBadgePhotos").textContent = formatNumber(s.photos_count ?? 0);
   $("navBadgePeople").textContent = formatNumber(s.people_count ?? 0);
   $("navBadgeFolders").textContent = formatNumber(s.source_folders_count ?? 0);
+  const curBadge = $("navBadgeCuration");
+  if (curBadge) curBadge.textContent = formatNumber(s.curation_flagged_count ?? 0);
 
   $("statPhotos").textContent = formatNumber(s.photos_count ?? 0);
   $("statMatchedPhotos").textContent = formatNumber(s.matched_photos_count ?? 0);
@@ -1328,6 +1430,8 @@ function populateSourceFolderSelects() {
   const prevS = sSel.value;
   sSel.innerHTML = opts;
   sSel.value = prevS;
+
+  window.CurationApp?.syncFolderOptions(state.folders);
 }
 
 function renderSourceFoldersList() {
@@ -1570,6 +1674,7 @@ function buildPhotoCardHtml(photo, idx) {
   return `
     <div class="photo-card" tabindex="0" role="button" data-photo-index="${idx}" aria-label="Buka foto ${escapeHtml(photo.filename)}">
       <img src="${imgSrc}" loading="lazy" decoding="async" alt="${escapeHtml(photo.filename)}" />
+      <button type="button" class="photo-card-copy-btn" data-copy-photo-index="${idx}" title="Salin gambar ke clipboard" aria-label="Salin gambar ${escapeHtml(photo.filename)}">${ICONS.copy}</button>
       <div class="photo-card-overlay">
         <div class="photo-people-badges">${badges}${extra}</div>
         <div class="photo-card-name" title="${escapeHtml(photo.filename)}">${escapeHtml(photo.filename)}</div>
@@ -2384,6 +2489,83 @@ function updateServerStatusUI() {
   $("srvUptime").textContent = sv.online ? formatUptime(sv.uptime_seconds) : "-";
   $("srvDbSize").textContent = sv.db_size_mb != null ? `${sv.db_size_mb} MB` : "-";
   $("srvModelsSize").textContent = sv.models_size_mb != null ? `${sv.models_size_mb} MB` : "-";
+
+  updateLanGuideUI(sv);
+}
+
+function updateLanGuideUI(sv) {
+  const pill = $("lanStatusPill");
+  const chk = $("chkAllowLanAccess");
+  const notice = $("lanRestartNotice");
+  const urlEl = $("lanPrimaryUrl");
+  const extraEl = $("lanExtraIps");
+  const fwEl = $("lanFirewallCmd");
+  if (!pill || !urlEl) return;
+
+  const allowSetting = Boolean(sv.allow_lan_access);
+  const lanActive = Boolean(sv.lan_active);
+  const needsRestart = Boolean(sv.lan_needs_restart);
+
+  if (chk && document.activeElement !== chk) {
+    chk.checked = allowSetting;
+  }
+
+  pill.classList.remove("success", "warning", "neutral");
+  if (needsRestart) {
+    pill.classList.add("warning");
+    pill.textContent = "Perlu Restart Server";
+  } else if (lanActive) {
+    pill.classList.add("success");
+    pill.textContent = "Aktif di Wi-Fi / LAN";
+  } else {
+    pill.classList.add("neutral");
+    pill.textContent = "Hanya Laptop Ini";
+  }
+
+  if (notice) notice.classList.toggle("hidden", !needsRestart);
+
+  const urls = Array.isArray(sv.lan_urls) ? sv.lan_urls : [];
+  if (urls.length > 0) {
+    urlEl.textContent = urls[0];
+    $("btnCopyLanUrl").disabled = false;
+    if (extraEl) {
+      if (urls.length > 1) {
+        extraEl.textContent = `Alamat IP lain terdeteksi: ${urls.slice(1).join(" · ")}`;
+        extraEl.classList.remove("hidden");
+      } else {
+        extraEl.classList.add("hidden");
+      }
+    }
+  } else {
+    urlEl.textContent = "Belum terdeteksi IP Wi-Fi/LAN (cek koneksi jaringan)";
+    $("btnCopyLanUrl").disabled = true;
+    extraEl?.classList.add("hidden");
+  }
+
+  if (fwEl && sv.firewall_command) {
+    fwEl.textContent = sv.firewall_command;
+  }
+}
+
+async function copyTextToClipboard(text, successMsg) {
+  if (!text) return;
+  try {
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand("copy");
+      ta.remove();
+    }
+    toast(successMsg || "Berhasil disalin ke clipboard.", "success");
+  } catch (err) {
+    toast("Gagal menyalin teks. Silakan blok lalu tekan Ctrl+C.", "error");
+  }
 }
 
 async function refreshServerStatusOnly() {
@@ -2721,6 +2903,45 @@ function bindEvents() {
     });
   });
 
+  // LAN / Wi-Fi Sharing toggle & copy buttons
+  $("chkAllowLanAccess")?.addEventListener("change", async (e) => {
+    const enabled = Boolean(e.target.checked);
+    try {
+      const res = await api("/api/settings/preferences", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ allow_lan_access: enabled }),
+      });
+      if (res.server) {
+        state.server = res.server;
+        updateServerStatusUI();
+      }
+      toast(
+        enabled
+          ? "Mode akses Wi-Fi / LAN diaktifkan. Klik Restart Server agar berlaku."
+          : "Mode akses dibatasi ke laptop ini saja. Klik Restart Server agar berlaku.",
+        "info"
+      );
+    } catch (err) {
+      e.target.checked = !enabled;
+      toast(err.message, "error");
+    }
+  });
+
+  $("btnLanRestartNow")?.addEventListener("click", restartServerNow);
+  $("btnCopyLanUrl")?.addEventListener("click", () => {
+    const urls = state.server?.lan_urls || [];
+    if (urls.length) {
+      copyTextToClipboard(urls[0], `Link ${urls[0]} disalin! Kirim ke teman Anda.`);
+    }
+  });
+  $("btnCopyFirewallCmd")?.addEventListener("click", () => {
+    const cmd = state.server?.firewall_command || $("lanFirewallCmd")?.textContent || "";
+    if (cmd) {
+      copyTextToClipboard(cmd, "Perintah PowerShell Windows Firewall disalin ke clipboard.");
+    }
+  });
+
   // Topbar actions
   $("btnTopRefresh").addEventListener("click", async () => {
     const btn = $("btnTopRefresh");
@@ -2730,6 +2951,8 @@ function bindEvents() {
       if (state.view === "gallery") await loadGallery();
       else if (state.view === "sort") {
         await Promise.all([loadSortPreview(), loadSortHistory()]);
+      } else if (state.view === "curation") {
+        await window.CurationApp?.reload();
       } else if (state.view === "settings") {
         await loadModelSettings();
       }
@@ -2758,9 +2981,15 @@ function bindEvents() {
     const v = e.target.value;
     $("btnClearSearch").classList.toggle("hidden", !v);
     $("searchKbdHint")?.classList.toggle("hidden", Boolean(v));
+    clearTimeout(searchTimer);
+    if (state.view === "curation") {
+      searchTimer = setTimeout(() => {
+        window.CurationApp?.setSearch(v);
+      }, 240);
+      return;
+    }
     state.gallery.search = v;
     state.gallery.page = 1;
-    clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
       if (state.view !== "gallery") switchView("gallery");
       else loadGallery();
@@ -2771,6 +3000,10 @@ function bindEvents() {
     searchInput.value = "";
     $("btnClearSearch").classList.add("hidden");
     $("searchKbdHint")?.classList.remove("hidden");
+    if (state.view === "curation") {
+      window.CurationApp?.setSearch("");
+      return;
+    }
     state.gallery.search = "";
     state.gallery.page = 1;
     loadGallery();
@@ -2922,6 +3155,15 @@ function bindEvents() {
   // Event delegation on gallery container (works seamlessly with progressive chunked rendering)
   const galleryContainer = $("galleryContainer");
   galleryContainer.addEventListener("click", (e) => {
+    const copyBtn = e.target.closest(".photo-card-copy-btn");
+    if (copyBtn) {
+      e.stopPropagation();
+      const p = state.gallery.photos[Number(copyBtn.dataset.copyPhotoIndex)];
+      if (p) {
+        copyImageToClipboard(`/api/photos/${p.id}/image`, p.filename, p.file_path, copyBtn);
+      }
+      return;
+    }
     const card = e.target.closest(".photo-card");
     if (card) {
       openLightbox(Number(card.dataset.photoIndex));
@@ -3080,6 +3322,11 @@ function bindEvents() {
       openLightbox(state.lightbox.currentIndex + 1);
     }
   });
+  $("btnLbCopyImage")?.addEventListener("click", () => {
+    const p = state.lightbox.photoDetail;
+    if (!p) return;
+    copyImageToClipboard(`/api/photos/${p.id}/image`, p.filename, p.file_path, $("btnLbCopyImage"));
+  });
   $("btnLbOpenExplorer").addEventListener("click", async () => {
     const p = state.lightbox.photoDetail;
     if (!p) return;
@@ -3095,6 +3342,8 @@ function bindEvents() {
   });
 
   document.addEventListener("keydown", (e) => {
+    if (window.CurationApp?.onKeyDown(e)) return;
+
     const tag = (document.activeElement?.tagName || "").toUpperCase();
     const isEditing = tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 
@@ -3121,6 +3370,15 @@ function bindEvents() {
       return;
     }
     if (isEditing) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c") {
+      const selText = window.getSelection ? String(window.getSelection()) : "";
+      if (!selText && state.lightbox.photoDetail) {
+        e.preventDefault();
+        const p = state.lightbox.photoDetail;
+        copyImageToClipboard(`/api/photos/${p.id}/image`, p.filename, p.file_path, $("btnLbCopyImage"));
+        return;
+      }
+    }
     if (e.key === "ArrowLeft" && state.lightbox.currentIndex > 0) {
       openLightbox(state.lightbox.currentIndex - 1);
     } else if (
@@ -3134,6 +3392,7 @@ function bindEvents() {
 
 async function initApp() {
   bindEvents();
+  window.CurationApp?.init();
   await Promise.all([loadGallery(), loadPeople(), loadFolders(), refreshStatus()]);
 }
 

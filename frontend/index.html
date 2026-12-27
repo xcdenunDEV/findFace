@@ -65,6 +65,14 @@
           <span class="nav-label">Sortir ke Folder</span>
         </button>
 
+        <button type="button" class="nav-item" data-view="curation">
+          <span class="nav-icon" aria-hidden="true">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.8h6.1l-4.9 3.6 1.9 5.8L12 14.6l-5 3.6 1.9-5.8L4 8.8h6.1L12 3z"/></svg>
+          </span>
+          <span class="nav-label">Kurasi &amp; Kualitas</span>
+          <span class="nav-badge" id="navBadgeCuration">0</span>
+        </button>
+
         <button type="button" class="nav-item" data-view="settings">
           <span class="nav-icon" aria-hidden="true">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
@@ -172,6 +180,24 @@
         </div>
         <div class="progress-track">
           <div class="progress-fill" id="sortBannerProgress" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Live Global Curation Banner -->
+      <div class="scan-banner curation-banner hidden" id="globalCurationBanner" role="status" aria-live="polite">
+        <div class="scan-banner-top">
+          <div class="scan-banner-info">
+            <span class="spinner-sm" aria-hidden="true"></span>
+            <strong id="curationBannerTitle">Menganalisis kualitas media...</strong>
+            <span id="curationBannerFile" class="muted mono-inline"></span>
+          </div>
+          <div class="scan-banner-right">
+            <span id="curationBannerCounts" class="scan-counts">0 / 0</span>
+            <button type="button" class="btn btn-xs btn-danger-outline" id="btnBannerCancelCuration">Hentikan</button>
+          </div>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="curationBannerProgress" style="width: 0%"></div>
         </div>
       </div>
 
@@ -469,7 +495,342 @@
           </div>
         </div>
       </section>
-      <!-- VIEW 5: PENGATURAN & MULTI-MODEL AI -->
+      <!-- VIEW 5: KURASI & KUALITAS MEDIA (FOTO & VIDEO) -->
+      <section class="view" id="view-curation" aria-label="Kurasi dan Kualitas Foto Video">
+        <div class="view-header">
+          <div>
+            <h1>Kurasi &amp; Kualitas Foto / Video</h1>
+            <p class="muted">Deteksi otomatis foto &amp; video blur, terlalu gelap, silau, polos/kepencet, rusak, dan duplikat/burst shot. Sortir otomatis atau manual — penghapusan selalu manual ke Recycle Bin Windows agar hemat storage secara aman.</p>
+          </div>
+          <div class="header-btn-group">
+            <button type="button" class="btn btn-secondary" id="btnCurReanalyze" title="Analisis ulang semua file tanpa cache">Analisis Ulang</button>
+            <button type="button" class="btn btn-primary" id="btnCurAnalyze">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/><path d="M11 8v6"/><path d="M8 11h6"/></svg>
+              <span>Analisis Foto &amp; Video</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Unified 4-Cell Curation Telemetry Strip -->
+        <div class="stats-strip curation-stats-strip" aria-label="Ringkasan Kualitas Media">
+          <div class="stat-chip">
+            <div>
+              <span class="stat-lbl">Media Dianalisis</span>
+              <div class="stat-sub" id="curStatMediaSub">0 foto &middot; 0 video</div>
+            </div>
+            <span class="stat-num" id="curStatTotal">0</span>
+          </div>
+          <div class="stat-chip">
+            <div>
+              <span class="stat-lbl">Tidak Layak</span>
+              <div class="stat-sub danger-text" id="curStatUnusableSize">Potensi hemat 0 MB</div>
+            </div>
+            <span class="stat-num danger" id="curStatUnusable">0</span>
+          </div>
+          <div class="stat-chip">
+            <div>
+              <span class="stat-lbl">Perlu Tinjau / Duplikat</span>
+              <div class="stat-sub warning-text" id="curStatReviewSize">0 grup duplikat &middot; 0 MB</div>
+            </div>
+            <span class="stat-num warning" id="curStatReview">0</span>
+          </div>
+          <div class="stat-chip">
+            <div>
+              <span class="stat-lbl">Storage Dihemat</span>
+              <div class="stat-sub success-text" id="curStatSavedSub">Total hapus ke Recycle Bin</div>
+            </div>
+            <span class="stat-num success" id="curStatSaved">0 MB</span>
+          </div>
+        </div>
+
+        <!-- Sub-Tab & Sensitivity Calibration Bar -->
+        <div class="curation-top-controls">
+          <div class="segmented" id="curSubTabToggle" role="tablist" aria-label="Mode Kurasi">
+            <button type="button" class="seg-btn active" data-subtab="review" role="tab" aria-selected="true">Kurasi Media (Otomatis &amp; Manual)</button>
+            <button type="button" class="seg-btn" data-subtab="sort" role="tab" aria-selected="false">Sortir Kurasi ke Folder</button>
+          </div>
+
+          <div class="curation-sensitivity-wrap">
+            <span class="cur-sens-label">Sensitivitas:</span>
+            <div class="segmented" id="curPresetToggle" role="group" aria-label="Preset sensitivitas kualitas">
+              <button type="button" class="seg-btn" data-preset="loose">Longgar</button>
+              <button type="button" class="seg-btn active" data-preset="balanced">Seimbang</button>
+              <button type="button" class="seg-btn" data-preset="strict">Ketat</button>
+            </div>
+            <button type="button" class="btn btn-xs btn-secondary" id="btnToggleCurThresholds">Atur Ambang</button>
+          </div>
+        </div>
+
+        <!-- Expandable Custom Thresholds Panel -->
+        <div class="card curation-thresholds-panel hidden" id="curThresholdsPanel">
+          <div class="card-title-row">
+            <div>
+              <h2 class="card-heading">Kalibrasi Ambang Deteksi Kualitas (Instan)</h2>
+              <p class="muted settings-sub">Perubahan langsung mengklasifikasi ulang seluruh foto &amp; video dari metrik tersimpan tanpa perlu pindai ulang disk.</p>
+            </div>
+            <div class="mini-actions">
+              <button type="button" class="btn btn-xs btn-secondary" id="btnCurResetPreset">Reset ke Preset</button>
+              <button type="button" class="btn btn-xs btn-primary" id="btnCurApplyThresholds">Terapkan Instan</button>
+            </div>
+          </div>
+          <div class="cur-threshold-grid">
+            <div class="cur-th-field">
+              <div class="cur-th-head"><label for="thBlurUnusable">Batas Blur Parah</label><strong class="mono-num" id="lblThBlurUnusable">45</strong></div>
+              <input type="range" id="thBlurUnusable" min="15" max="140" step="5" value="45" />
+              <span class="muted">Skor ketajaman di bawah angka ini ditandai Tidak Layak</span>
+            </div>
+            <div class="cur-th-field">
+              <div class="cur-th-head"><label for="thDarkUnusable">Batas Terlalu Gelap</label><strong class="mono-num" id="lblThDarkUnusable">34</strong></div>
+              <input type="range" id="thDarkUnusable" min="15" max="70" step="2" value="34" />
+              <span class="muted">Rata-rata kecerahan (0&ndash;255) di bawah batas ini</span>
+            </div>
+            <div class="cur-th-field">
+              <div class="cur-th-head"><label for="thBrightUnusable">Batas Terlalu Terang / Silau</label><strong class="mono-num" id="lblThBrightUnusable">228</strong></div>
+              <input type="range" id="thBrightUnusable" min="195" max="248" step="2" value="228" />
+              <span class="muted">Rata-rata kecerahan di atas batas ini ditandai Silau</span>
+            </div>
+            <div class="cur-th-field">
+              <div class="cur-th-head"><label for="thContrastUnusable">Batas Polos / Kepencet</label><strong class="mono-num" id="lblThContrastUnusable">16</strong></div>
+              <input type="range" id="thContrastUnusable" min="6" max="38" step="2" value="16" />
+              <span class="muted">Kontras sangat rendah (tutup lensa, saku, tembok polos)</span>
+            </div>
+            <div class="cur-th-field">
+              <div class="cur-th-head"><label for="thDupHamming">Toleransi Duplikat / Burst</label><strong class="mono-num" id="lblThDupHamming">7</strong></div>
+              <input type="range" id="thDupHamming" min="2" max="12" step="1" value="7" />
+              <span class="muted">Semakin besar semakin banyak foto mirip beruntun dikelompokkan</span>
+            </div>
+            <div class="cur-th-field">
+              <div class="cur-th-head"><label for="thMinShortSide">Resolusi Minimum (px)</label><strong class="mono-num" id="lblThMinShortSide">320 px</strong></div>
+              <input type="range" id="thMinShortSide" min="160" max="720" step="40" value="320" />
+              <span class="muted">Sisi terpendek di bawah nilai ini ditandai Resolusi Kecil</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- SUB-TAB 1: KURASI MEDIA -->
+        <div id="curPanelReview">
+          <!-- Sticky Filter & Sort Toolbar -->
+          <div class="gallery-toolbar curation-toolbar" id="curationToolbar">
+            <div class="toolbar-left">
+              <div class="segmented" id="curStatusFilterToggle" role="group" aria-label="Filter status kurasi">
+                <button type="button" class="seg-btn active" data-status="flagged">Bermasalah</button>
+                <button type="button" class="seg-btn" data-status="unusable">Tidak Layak</button>
+                <button type="button" class="seg-btn" data-status="review">Perlu Tinjau</button>
+                <button type="button" class="seg-btn" data-status="good">Layak</button>
+                <button type="button" class="seg-btn" data-status="manual">Tandai Manual</button>
+                <button type="button" class="seg-btn" data-status="all">Semua</button>
+              </div>
+
+              <select id="curFilterMediaType" class="select-input" aria-label="Filter tipe media">
+                <option value="all">Foto &amp; Video</option>
+                <option value="photo">Foto Saja</option>
+                <option value="video">Video Saja</option>
+              </select>
+
+              <select id="curFilterIssue" class="select-input" aria-label="Filter kategori masalah">
+                <option value="all">Semua Masalah</option>
+                <option value="blur">Blur / Tidak Fokus</option>
+                <option value="dark">Terlalu Gelap</option>
+                <option value="overexposed">Terlalu Terang / Silau</option>
+                <option value="low_contrast">Polos / Kepencet</option>
+                <option value="duplicate">Duplikat (Selain Terbaik)</option>
+                <option value="duplicate_all">Semua Grup Duplikat</option>
+                <option value="low_res">Resolusi Kecil</option>
+                <option value="corrupt">File Rusak</option>
+              </select>
+
+              <select id="curFilterSourceFolder" class="select-input" aria-label="Filter folder sumber">
+                <option value="">Semua Folder Sumber</option>
+              </select>
+
+              <select id="curFilterParentFolder" class="select-input" aria-label="Filter subfolder kegiatan">
+                <option value="">Semua Subfolder</option>
+              </select>
+            </div>
+
+            <div class="toolbar-right">
+              <select id="curSortBy" class="select-input" aria-label="Urutkan media">
+                <option value="worst_score">Skor Terburuk Dulu</option>
+                <option value="largest_size">Ukuran Terbesar (Hemat Storage)</option>
+                <option value="most_blurry">Paling Blur Dulu</option>
+                <option value="darkest">Paling Gelap Dulu</option>
+                <option value="duplicates">Kelompokkan Duplikat / Burst</option>
+                <option value="best_score">Skor Terbaik Dulu</option>
+                <option value="name">Nama File (A&ndash;Z)</option>
+              </select>
+
+              <span class="gallery-count-label" id="curCountLabel">0 file</span>
+
+              <div class="top-pagination hidden" id="curPagination" role="navigation" aria-label="Navigasi halaman kurasi">
+                <button type="button" class="btn-icon-pg" id="btnCurPrevPage" title="Halaman sebelumnya" aria-label="Halaman sebelumnya">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+                </button>
+                <div class="page-jump-wrap">
+                  <input type="number" id="curPageJumpInput" class="page-jump-input" min="1" value="1" aria-label="Nomor halaman kurasi" />
+                  <span id="curPageIndicator" class="page-total-label">/ 1</span>
+                </div>
+                <button type="button" class="btn-icon-pg" id="btnCurNextPage" title="Halaman berikutnya" aria-label="Halaman berikutnya">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Manual Batch Selection & Storage Curation Action Bar -->
+          <div class="curation-action-bar" id="curActionBar">
+            <div class="cur-select-shortcuts">
+              <span class="cur-bar-label">Pilih Cepat:</span>
+              <button type="button" class="btn btn-xs btn-secondary" id="btnCurSelectUnusable">Semua Tidak Layak</button>
+              <button type="button" class="btn btn-xs btn-secondary" id="btnCurSelectDuplicates">Duplikat (Kec. Terbaik)</button>
+              <button type="button" class="btn btn-xs btn-secondary" id="btnCurSelectPage">Halaman Ini</button>
+              <button type="button" class="btn btn-xs btn-ghost hidden" id="btnCurClearSelection">Kosongkan Pilihan</button>
+            </div>
+
+            <div class="cur-batch-actions">
+              <span class="cur-selected-summary" id="curSelectedSummary">0 file dipilih</span>
+              <button type="button" class="btn btn-xs btn-secondary" id="btnCurMarkKeep" disabled title="Override manual: tandai sebagai Layak agar terlindungi">Tandai Layak</button>
+              <button type="button" class="btn btn-xs btn-secondary" id="btnCurMarkReject" disabled title="Override manual: tandai sebagai Tidak Layak">Tandai Tidak Layak</button>
+              <button type="button" class="btn btn-xs btn-ghost" id="btnCurMarkAuto" disabled title="Kembalikan ke penilaian otomatis AI">Reset Otomatis</button>
+              <button type="button" class="btn btn-xs btn-primary" id="btnCurSendToSort" disabled title="Sortir atau karantina file terpilih ke folder">Sortir ke Folder</button>
+              <button type="button" class="btn btn-xs btn-danger-outline" id="btnCurDeleteSelected" disabled title="Hapus manual file terpilih ke Recycle Bin Windows">
+                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+                <span>Hapus ke Recycle Bin</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Curation Media Grid -->
+          <div id="curationGridContainer" class="curation-grid-container"></div>
+        </div>
+
+        <!-- SUB-TAB 2: SORTIR KURASI KE FOLDER -->
+        <div id="curPanelSort" class="hidden">
+          <div class="formula-banner">
+            <span class="formula-label">Struktur Folder Kurasi</span>
+            <code class="formula-path" id="curSortFormulaPath">[Folder Tujuan] \ [Tidak_Layak \ Blur | Gelap | Duplikat] \ [Subfolder Kegiatan] \ file</code>
+          </div>
+
+          <div class="sort-layout">
+            <div class="sort-config-col">
+              <div class="card">
+                <h2 class="card-heading">Konfigurasi Sortir Kurasi (Otomatis &amp; Manual)</h2>
+
+                <div class="form-group">
+                  <label class="field-label" for="curSortScope">File yang Akan Disortir</label>
+                  <select id="curSortScope" class="select-input full-width">
+                    <option value="unusable">Otomatis: Semua File Tidak Layak (termasuk tandai manual)</option>
+                    <option value="flagged">Otomatis: Semua Bermasalah (Tidak Layak + Perlu Tinjau)</option>
+                    <option value="duplicates">Otomatis: Semua Duplikat / Burst (Kecuali yang Terbaik)</option>
+                    <option value="good">Otomatis: Semua File Layak Saja (Hasil Bersih)</option>
+                    <option value="all_categorized">Otomatis: Pisahkan Semua (Layak / Perlu Tinjau / Tidak Layak)</option>
+                    <option value="selected" id="curSortScopeSelectedOpt">Manual: Hanya File Dipilih (0 file)</option>
+                  </select>
+                </div>
+
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label class="field-label" for="curSortStructure">Pola Susunan Folder</label>
+                    <select id="curSortStructure" class="select-input full-width">
+                      <option value="by_category">Per Kategori Masalah (Blur / Gelap / Duplikat)</option>
+                      <option value="by_status">Per Status (Layak / Perlu Tinjau / Tidak Layak)</option>
+                      <option value="quarantine">Satu Folder Karantina (_Karantina_Kurasi)</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label class="field-label" for="curSortMediaType">Tipe Media</label>
+                    <select id="curSortMediaType" class="select-input full-width">
+                      <option value="all">Foto &amp; Video</option>
+                      <option value="photo">Foto Saja</option>
+                      <option value="video">Video Saja</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label class="field-label" for="curSortDestDir">Folder Tujuan Sortir / Karantina</label>
+                  <div class="path-picker-row">
+                    <input type="text" id="curSortDestDir" class="text-input mono-input" placeholder="Contoh: D:\Hasil_Kurasi_Media" />
+                    <button type="button" class="btn btn-secondary" id="btnBrowseCurSortDir">Pilih Folder...</button>
+                  </div>
+                </div>
+
+                <div class="form-row-2">
+                  <div class="form-group">
+                    <label class="field-label" for="curSortSourceFolder">Filter Folder Sumber (Opsional)</label>
+                    <select id="curSortSourceFolder" class="select-input full-width">
+                      <option value="">Semua Folder Sumber</option>
+                    </select>
+                  </div>
+                  <div class="form-group">
+                    <label class="field-label" for="curSortMode">Mode File</label>
+                    <select id="curSortMode" class="select-input full-width">
+                      <option value="copy">Salin / Copy (Aman &mdash; file asli tetap utuh)</option>
+                      <option value="move">Pindah / Move (Karantina dari folder sumber)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <label class="checkbox-row">
+                  <input type="checkbox" id="curSortPreserveSubfolders" checked />
+                  <span>Pertahankan nama subfolder kegiatan di dalam folder kategori hasil</span>
+                </label>
+
+                <div class="sort-action-bar">
+                  <button type="button" class="btn btn-primary btn-lg full-width" id="btnExecuteCurSort">
+                    Mulai Sortir Kurasi Sekarang
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div class="sort-preview-col">
+              <!-- Live Curation Sort Progress -->
+              <div class="card sort-progress-card hidden" id="curSortProgressCard" role="status" aria-live="polite">
+                <div class="sort-progress-header">
+                  <div class="sort-progress-title-wrap">
+                    <span class="spinner-sm" aria-hidden="true"></span>
+                    <h2 class="card-heading" id="curSortProgressPhase">Menyortir file kurasi...</h2>
+                  </div>
+                  <div class="sort-progress-actions">
+                    <span class="sort-pct-pill" id="curSortProgressPct">0%</span>
+                    <button type="button" class="btn btn-xs btn-danger-outline" id="btnCancelCurSort">Hentikan</button>
+                  </div>
+                </div>
+                <p class="sort-current-file muted" id="curSortProgressFile">-</p>
+                <div class="progress-track lg">
+                  <div class="progress-fill" id="curSortProgressBar" style="width: 0%"></div>
+                </div>
+              </div>
+
+              <!-- Curation Sort Result -->
+              <div class="card result-card hidden" id="curSortResultCard">
+                <h2 class="card-heading" id="curSortResultTitle">Sortir Kurasi Selesai</h2>
+                <p id="curSortResultText"></p>
+                <button type="button" class="btn btn-primary btn-sm" id="btnOpenCurSortFolder">Buka Folder Hasil di Explorer</button>
+              </div>
+
+              <!-- Preview Tree -->
+              <div class="card">
+                <div class="card-title-row">
+                  <h2 class="card-heading">Pratinjau Struktur &amp; Ukuran Folder</h2>
+                  <span class="badge-pill" id="curSortPreviewSummary">0 file &middot; 0 MB</span>
+                </div>
+                <div id="curSortPreviewTree" class="preview-tree">
+                  <div class="empty-inline">Jalankan Analisis Foto &amp; Video terlebih dahulu untuk melihat pratinjau.</div>
+                </div>
+              </div>
+
+              <!-- Curation History -->
+              <div class="card">
+                <h2 class="card-heading">Riwayat Kurasi &amp; Penghapusan Terakhir</h2>
+                <div id="curHistoryList" class="history-list"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- VIEW 6: PENGATURAN & MULTI-MODEL AI -->
       <section class="view" id="view-settings" aria-label="Pengaturan Aplikasi dan Model AI">
         <div class="view-header">
           <div>
@@ -546,6 +907,73 @@
               <button type="button" class="btn btn-secondary btn-sm" data-open-appdir="data">Buka Folder Data</button>
               <button type="button" class="btn btn-secondary btn-sm" data-open-appdir="models">Buka Folder Model</button>
             </div>
+          </div>
+        </div>
+
+        <!-- LAN / Wi-Fi Sharing Setup & Guide Card -->
+        <div class="card lan-guide-card" id="lanGuideCard">
+          <div class="card-title-row server-card-head">
+            <div>
+              <h2 class="card-heading">Akses Bersama di Wi-Fi / Jaringan Lokal (LAN)</h2>
+              <p class="muted settings-sub">Buka aplikasi ini dari laptop teman di jaringan Wi-Fi yang sama tanpa memindahkan file atau install ulang.</p>
+            </div>
+            <span class="badge-pill neutral" id="lanStatusPill">Hanya Laptop Ini</span>
+          </div>
+
+          <label class="checkbox-row lan-toggle-row">
+            <input type="checkbox" id="chkAllowLanAccess" />
+            <span>
+              <strong>Izinkan akses dari perangkat lain di Wi-Fi yang sama (bind <code>0.0.0.0</code>)</strong><br />
+              <span class="muted">Membutuhkan <strong>Restart Server</strong> agar perubahan berlaku. Matikan kembali setelah selesai agar akses terbatas ke laptop ini saja.</span>
+            </span>
+          </label>
+
+          <div class="lan-restart-notice hidden" id="lanRestartNotice" role="status">
+            <span>Perubahan mode jaringan tersimpan. Klik <strong>Restart Server</strong> agar pengaturan baru aktif.</span>
+            <button type="button" class="btn btn-primary btn-xs" id="btnLanRestartNow">Restart Server Sekarang</button>
+          </div>
+
+          <div class="lan-url-box">
+            <div class="lan-url-meta">
+              <span class="field-label">Alamat Link untuk Dibagikan ke Teman</span>
+              <span class="muted" id="lanUrlHint">Teman cukup buka link ini di Chrome/Edge saat tersambung ke Wi-Fi yang sama.</span>
+            </div>
+            <div class="lan-url-row">
+              <code class="lan-url-code" id="lanPrimaryUrl">Mendeteksi IP Wi-Fi...</code>
+              <button type="button" class="btn btn-secondary btn-sm" id="btnCopyLanUrl">Salin Link</button>
+            </div>
+            <div class="lan-extra-ips muted hidden" id="lanExtraIps"></div>
+          </div>
+
+          <div class="lan-steps">
+            <h3 class="lan-steps-title">Panduan Setup 3 Langkah</h3>
+            <ol class="lan-step-list">
+              <li>
+                <strong>Aktifkan mode Wi-Fi / LAN &amp; Restart Server:</strong>
+                Centang opsi <em>Izinkan akses dari perangkat lain</em> di atas, lalu klik <strong>Restart Server</strong>.
+              </li>
+              <li>
+                <strong>Buka Port 8000 di Windows Firewall (sekali saja):</strong>
+                Buka <strong>PowerShell (Run as Administrator)</strong> di laptop ini, lalu jalankan perintah berikut (atau pilih <em>Allow access</em> jika muncul popup Windows Security):
+                <div class="lan-cmd-row">
+                  <code class="lan-cmd-code" id="lanFirewallCmd">New-NetFirewallRule -DisplayName "FindFace Lokal LAN (8000)" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow</code>
+                  <button type="button" class="btn btn-secondary btn-xs" id="btnCopyFirewallCmd">Salin Perintah</button>
+                </div>
+              </li>
+              <li>
+                <strong>Buka di Browser Laptop Teman:</strong>
+                Pastikan kedua laptop berada di Wi-Fi yang sama, lalu buka alamat link di atas (misalnya <code>http://192.168.x.x:8000</code>) melalui Chrome atau Edge.
+              </li>
+            </ol>
+          </div>
+
+          <div class="lan-notes-box">
+            <strong>Catatan Penting &amp; Pemecahan Masalah:</strong>
+            <ul>
+              <li><strong>Keamanan Wi-Fi Kantor:</strong> Aplikasi tidak memakai login; siapa pun di jaringan Wi-Fi yang tahu link tersebut dapat mengakses foto, kurasi, atau tombol hapus. Nonaktifkan kembali opsi LAN jika sudah selesai digunakan bersama.</li>
+              <li><strong>Dialog Windows Native:</strong> Tombol <em>Pilih Folder...</em> dan <em>Buka di Explorer</em> akan terbuka di layar laptop server (laptop ini). Menjelajahi galeri, lightbox, tag wajah, kurasi, dan salin gambar berjalan langsung di browser teman.</li>
+              <li><strong>Jika Link Tidak Bisa Dibuka:</strong> Beberapa Wi-Fi kantor mengaktifkan <em>Client/AP Isolation</em> yang memblokir koneksi antar-laptop. Solusinya, aktifkan <strong>Mobile Hotspot Windows</strong> dari laptop ini lalu sambungkan laptop teman ke hotspot tersebut.</li>
+            </ul>
           </div>
         </div>
 
@@ -702,6 +1130,10 @@
               <input type="checkbox" id="lbShowBoxes" checked />
               <span>Kotak Wajah</span>
             </label>
+            <button type="button" class="lb-btn" id="btnLbCopyImage" title="Salin gambar ke clipboard (Ctrl+C)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>Salin Gambar</span>
+            </button>
             <button type="button" class="lb-btn" id="btnLbOpenExplorer" title="Buka lokasi file di Windows Explorer">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
               <span>Buka di Explorer</span>
@@ -745,9 +1177,138 @@
     </div>
   </div>
 
+  <!-- MODAL: Konfirmasi Hapus Manual ke Recycle Bin -->
+  <div class="modal-backdrop hidden" id="curationDeleteModal" role="dialog" aria-modal="true" aria-labelledby="curDeleteModalTitle">
+    <div class="modal-dialog">
+      <div class="modal-header">
+        <h2 id="curDeleteModalTitle">Konfirmasi Hapus ke Recycle Bin</h2>
+        <button type="button" class="modal-close" id="btnCurDeleteClose" aria-label="Tutup dialog konfirmasi">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <div class="cur-delete-summary-box">
+          <div class="cur-del-stat">
+            <span class="muted">Jumlah File</span>
+            <strong id="curDelCount">0 file</strong>
+          </div>
+          <div class="cur-del-stat">
+            <span class="muted">Estimasi Ruang Dihemat</span>
+            <strong class="success-text" id="curDelBytes">0 MB</strong>
+          </div>
+        </div>
+
+        <div class="cur-safe-notice">
+          <strong>Aman &mdash; Pindah ke Recycle Bin Windows:</strong> File tidak dihapus permanen. Anda masih dapat mengembalikan (Restore) file dari Recycle Bin Windows kapan saja sebelum Recycle Bin dikosongkan.
+        </div>
+
+        <div class="cur-del-list-wrap">
+          <div class="field-label">Daftar File yang Akan Dipindahkan ke Recycle Bin:</div>
+          <ul id="curDelFileList" class="cur-del-file-list"></ul>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="btnCurDeleteCancel">Batal</button>
+        <button type="button" class="btn btn-danger-solid" id="btnCurDeleteConfirm">Pindahkan ke Recycle Bin</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Lightbox Kurasi Media (Foto & Video + Metrik Kualitas) -->
+  <div class="lightbox-backdrop hidden" id="curationLightboxModal" role="dialog" aria-modal="true" aria-label="Detail Kualitas Media">
+    <div class="lightbox-shell">
+      <div class="lightbox-stage">
+        <div class="lightbox-topbar">
+          <div class="lightbox-title-group">
+            <span class="lightbox-counter" id="curLbCounter">1 / 1</span>
+            <div class="lightbox-title" id="curLbFilename">IMG_001.jpg</div>
+            <span class="cur-lb-status-pill" id="curLbStatusPill">Layak</span>
+          </div>
+          <div class="lightbox-controls">
+            <label class="lb-toggle">
+              <input type="checkbox" id="curLbSelectCheck" />
+              <span>Pilih File</span>
+            </label>
+            <button type="button" class="lb-btn" id="btnCurLbCopyImage" title="Salin gambar ke clipboard (Ctrl+C)">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+              <span>Salin Gambar</span>
+            </button>
+            <button type="button" class="lb-btn" id="btnCurLbOpenExplorer" title="Buka lokasi file di Windows Explorer">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+              <span>Explorer</span>
+            </button>
+            <button type="button" class="lb-btn close" id="btnCurLbClose" title="Tutup (Esc)" aria-label="Tutup pratinjau kurasi">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <div class="lightbox-canvas">
+          <button type="button" class="lb-nav prev" id="btnCurLbPrev" title="Media Sebelumnya (&larr;)" aria-label="Media sebelumnya">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>
+          </button>
+          <div class="lb-image-wrap cur-lb-media-wrap">
+            <img id="curLbImage" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7" alt="Pratinjau Media" />
+            <video id="curLbVideo" class="hidden" controls playsinline preload="metadata"></video>
+          </div>
+          <button type="button" class="lb-nav next" id="btnCurLbNext" title="Media Berikutnya (&rarr;)" aria-label="Media berikutnya">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <aside class="lightbox-sidebar">
+        <div class="lb-section">
+          <h3>Kurasi Manual</h3>
+          <div class="cur-lb-actions">
+            <button type="button" class="btn btn-sm btn-secondary" id="btnCurLbKeep" title="Pintasan: K atau 1">Tandai Layak (K)</button>
+            <button type="button" class="btn btn-sm btn-secondary" id="btnCurLbReject" title="Pintasan: X atau 2">Tidak Layak (X)</button>
+          </div>
+          <div class="cur-lb-actions-sub">
+            <button type="button" class="btn btn-xs btn-ghost" id="btnCurLbResetAuto">Reset ke Otomatis</button>
+            <button type="button" class="btn btn-xs btn-danger-outline" id="btnCurLbDelete">Hapus ke Recycle Bin</button>
+          </div>
+          <p class="muted cur-lb-shortcuts-hint">Pintasan keyboard: <code>&larr;/&rarr;</code> pindah, <code>K</code> Layak, <code>X</code> Tidak Layak, <code>Spasi</code> Pilih, <code>Del</code> Hapus.</p>
+        </div>
+
+        <div class="lb-section">
+          <h3>Analisis Kualitas Otomatis</h3>
+          <div class="cur-score-hero">
+            <span class="cur-score-big" id="curLbScore">0</span>
+            <span class="muted">/ 100</span>
+            <div class="cur-lb-issues" id="curLbIssues"></div>
+          </div>
+          <div class="meta-list">
+            <div class="meta-row"><span>Ketajaman (Blur)</span><strong class="mono-num" id="curLbBlur">-</strong></div>
+            <div class="meta-row"><span>Kecerahan Rata-rata</span><strong class="mono-num" id="curLbBright">-</strong></div>
+            <div class="meta-row"><span>Piksel Gelap / Silau</span><strong class="mono-num" id="curLbExposureRatio">-</strong></div>
+            <div class="meta-row"><span>Kontras</span><strong class="mono-num" id="curLbContrast">-</strong></div>
+          </div>
+        </div>
+
+        <div class="lb-section">
+          <h3>Informasi File</h3>
+          <div class="meta-list">
+            <div class="meta-row"><span>Tipe &amp; Ukuran</span><strong class="mono-num" id="curLbTypeSize">-</strong></div>
+            <div class="meta-row"><span>Resolusi / Durasi</span><strong class="mono-num" id="curLbResDur">-</strong></div>
+            <div class="meta-row"><span>Folder Kegiatan</span><strong id="curLbParentFolder">-</strong></div>
+            <div class="meta-row"><span>Lokasi File</span><code id="curLbFilePath" class="path-code">-</code></div>
+          </div>
+        </div>
+
+        <div class="lb-section hidden" id="curLbDupSection">
+          <h3>Grup Duplikat / Burst (<span id="curLbDupCount">0</span>)</h3>
+          <p class="lb-faces-hint muted">Klik item untuk membandingkan langsung. Item bertanda <strong>Terbaik</strong> disarankan tetap disimpan.</p>
+          <div id="curLbDupList" class="cur-lb-dup-list"></div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
   <!-- Toast Container -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
   <script src="/static/app.js"></script>
+  <script src="/static/curation.js"></script>
 </body>
 </html>

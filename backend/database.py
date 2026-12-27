@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
-from .config import DB_PATH, DEFAULT_SIMILARITY_THRESHOLD
+from .config import DB_PATH, DEFAULT_QUALITY_PRESET, DEFAULT_SIMILARITY_THRESHOLD
 
 _db_lock = threading.RLock()
 
@@ -122,6 +122,50 @@ def init_db() -> None:
                 created_at TEXT DEFAULT CURRENT_TIMESTAMP
             );
 
+            CREATE TABLE IF NOT EXISTS curation_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                source_folder_id INTEGER REFERENCES source_folders(id) ON DELETE CASCADE,
+                photo_id INTEGER REFERENCES photos(id) ON DELETE SET NULL,
+                file_path TEXT NOT NULL UNIQUE,
+                filename TEXT NOT NULL,
+                parent_folder_name TEXT NOT NULL,
+                relative_folder TEXT DEFAULT '',
+                media_type TEXT NOT NULL DEFAULT 'photo',
+                file_size INTEGER DEFAULT 0,
+                file_mtime REAL DEFAULT 0,
+                width INTEGER DEFAULT 0,
+                height INTEGER DEFAULT 0,
+                duration_sec REAL DEFAULT 0,
+                thumb_path TEXT DEFAULT '',
+                quality_score REAL DEFAULT 100.0,
+                blur_score REAL DEFAULT 0.0,
+                brightness REAL DEFAULT 128.0,
+                dark_ratio REAL DEFAULT 0.0,
+                bright_ratio REAL DEFAULT 0.0,
+                contrast_score REAL DEFAULT 50.0,
+                edge_density REAL DEFAULT 0.05,
+                is_corrupt INTEGER DEFAULT 0,
+                dhash TEXT DEFAULT '',
+                color_hist BLOB,
+                issues_json TEXT DEFAULT '[]',
+                auto_status TEXT NOT NULL DEFAULT 'good',
+                manual_status TEXT DEFAULT NULL,
+                dup_group_id TEXT DEFAULT NULL,
+                is_dup_best INTEGER DEFAULT 0,
+                dup_distance INTEGER DEFAULT 0,
+                analyzed_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE TABLE IF NOT EXISTS curation_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                action_type TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                destination_dir TEXT DEFAULT '',
+                total_files INTEGER DEFAULT 0,
+                total_bytes INTEGER DEFAULT 0,
+                created_at TEXT DEFAULT CURRENT_TIMESTAMP
+            );
+
             CREATE INDEX IF NOT EXISTS idx_photos_source_folder ON photos(source_folder_id);
             CREATE INDEX IF NOT EXISTS idx_photos_parent_folder ON photos(parent_folder_name);
             CREATE INDEX IF NOT EXISTS idx_photos_order ON photos(parent_folder_name COLLATE NOCASE, filename COLLATE NOCASE);
@@ -129,6 +173,13 @@ def init_db() -> None:
             CREATE INDEX IF NOT EXISTS idx_faces_matched_person ON detected_faces(matched_person_id);
             CREATE INDEX IF NOT EXISTS idx_faces_matched_photo ON detected_faces(matched_person_id, photo_id);
             CREATE INDEX IF NOT EXISTS idx_refs_person ON person_references(person_id);
+            CREATE INDEX IF NOT EXISTS idx_curation_source ON curation_items(source_folder_id);
+            CREATE INDEX IF NOT EXISTS idx_curation_parent ON curation_items(parent_folder_name);
+            CREATE INDEX IF NOT EXISTS idx_curation_status ON curation_items(auto_status, manual_status);
+            CREATE INDEX IF NOT EXISTS idx_curation_media_type ON curation_items(media_type);
+            CREATE INDEX IF NOT EXISTS idx_curation_dup_group ON curation_items(dup_group_id);
+            CREATE INDEX IF NOT EXISTS idx_curation_score ON curation_items(quality_score);
+            CREATE INDEX IF NOT EXISTS idx_curation_size ON curation_items(file_size);
             """
         )
 
@@ -144,6 +195,26 @@ def init_db() -> None:
         cur.execute(
             "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
             ("recognizer_model", ""),
+        )
+        cur.execute(
+            "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
+            ("quality_preset", DEFAULT_QUALITY_PRESET),
+        )
+        cur.execute(
+            "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
+            ("quality_thresholds_json", ""),
+        )
+        cur.execute(
+            "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
+            ("curation_last_export_dir", ""),
+        )
+        cur.execute(
+            "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
+            ("curation_total_saved_bytes", "0"),
+        )
+        cur.execute(
+            "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)",
+            ("allow_lan_access", "0"),
         )
 
         _migrate_main_parent_folders(cur)
@@ -314,6 +385,23 @@ def get_dashboard_stats() -> Dict[str, Any]:
         matched_faces_count = cur.execute(
             "SELECT COUNT(*) FROM detected_faces WHERE matched_person_id IS NOT NULL"
         ).fetchone()[0]
+        curation_flagged_count = cur.execute(
+            """
+            SELECT COUNT(*) FROM curation_items
+            WHERE (manual_status = 'reject')
+               OR (manual_status IS NULL AND auto_status IN ('unusable', 'review'))
+            """
+        ).fetchone()[0]
+        curation_unusable_count = cur.execute(
+            """
+            SELECT COUNT(*) FROM curation_items
+            WHERE (manual_status = 'reject')
+               OR (manual_status IS NULL AND auto_status = 'unusable')
+            """
+        ).fetchone()[0]
+        curation_total_count = cur.execute(
+            "SELECT COUNT(*) FROM curation_items"
+        ).fetchone()[0]
         return {
             "people_count": people_count,
             "source_folders_count": source_folders_count,
@@ -321,9 +409,59 @@ def get_dashboard_stats() -> Dict[str, Any]:
             "faces_count": faces_count,
             "matched_photos_count": matched_photos_count,
             "matched_faces_count": matched_faces_count,
+            "curation_total_count": curation_total_count,
+            "curation_flagged_count": curation_flagged_count,
+            "curation_unusable_count": curation_unusable_count,
             "similarity_threshold": get_similarity_threshold(),
             "last_export_dir": get_setting("last_export_dir", ""),
         }
+
+
+def get_curation_stats() -> Dict[str, Any]:
+    with db_cursor() as (_, cur):
+        row = cur.execute(
+            """
+            SELECT
+                COUNT(*) AS total_items,
+                SUM(CASE WHEN media_type = 'photo' THEN 1 ELSE 0 END) AS photo_count,
+                SUM(CASE WHEN media_type = 'video' THEN 1 ELSE 0 END) AS video_count,
+                COALESCE(SUM(file_size), 0) AS total_bytes,
+                SUM(CASE WHEN (manual_status = 'reject') OR (manual_status IS NULL AND auto_status = 'unusable') THEN 1 ELSE 0 END) AS unusable_count,
+                COALESCE(SUM(CASE WHEN (manual_status = 'reject') OR (manual_status IS NULL AND auto_status = 'unusable') THEN file_size ELSE 0 END), 0) AS unusable_bytes,
+                SUM(CASE WHEN manual_status IS NULL AND auto_status = 'review' THEN 1 ELSE 0 END) AS review_count,
+                COALESCE(SUM(CASE WHEN manual_status IS NULL AND auto_status = 'review' THEN file_size ELSE 0 END), 0) AS review_bytes,
+                SUM(CASE WHEN (manual_status = 'keep') OR (manual_status IS NULL AND auto_status = 'good') THEN 1 ELSE 0 END) AS good_count,
+                SUM(CASE WHEN manual_status IS NOT NULL THEN 1 ELSE 0 END) AS manual_count,
+                SUM(CASE WHEN dup_group_id IS NOT NULL AND is_dup_best = 0 THEN 1 ELSE 0 END) AS duplicate_redundant_count,
+                COALESCE(SUM(CASE WHEN dup_group_id IS NOT NULL AND is_dup_best = 0 THEN file_size ELSE 0 END), 0) AS duplicate_redundant_bytes,
+                COUNT(DISTINCT dup_group_id) AS dup_group_count
+            FROM curation_items
+            """
+        ).fetchone()
+
+    saved_bytes = 0
+    try:
+        saved_bytes = int(get_setting("curation_total_saved_bytes", "0") or "0")
+    except ValueError:
+        saved_bytes = 0
+
+    return {
+        "total_items": int(row["total_items"] or 0),
+        "photo_count": int(row["photo_count"] or 0),
+        "video_count": int(row["video_count"] or 0),
+        "total_bytes": int(row["total_bytes"] or 0),
+        "unusable_count": int(row["unusable_count"] or 0),
+        "unusable_bytes": int(row["unusable_bytes"] or 0),
+        "review_count": int(row["review_count"] or 0),
+        "review_bytes": int(row["review_bytes"] or 0),
+        "good_count": int(row["good_count"] or 0),
+        "manual_count": int(row["manual_count"] or 0),
+        "duplicate_redundant_count": int(row["duplicate_redundant_count"] or 0),
+        "duplicate_redundant_bytes": int(row["duplicate_redundant_bytes"] or 0),
+        "dup_group_count": int(row["dup_group_count"] or 0),
+        "saved_bytes": saved_bytes,
+        "last_export_dir": get_setting("curation_last_export_dir", ""),
+    }
 
 
 def cleanup_and_optimize_db(thumbs_dir: Path, faces_dir: Path, face_previews_dir: Path) -> Dict[str, Any]:
@@ -333,6 +471,8 @@ def cleanup_and_optimize_db(thumbs_dir: Path, faces_dir: Path, face_previews_dir
     with db_cursor() as (_, cur):
         valid_thumbs = {
             r[0] for r in cur.execute("SELECT thumb_path FROM photos WHERE thumb_path IS NOT NULL AND thumb_path != ''").fetchall()
+        } | {
+            r[0] for r in cur.execute("SELECT thumb_path FROM curation_items WHERE thumb_path IS NOT NULL AND thumb_path != ''").fetchall()
         }
         valid_faces = {
             r[0] for r in cur.execute("SELECT face_crop_path FROM person_references WHERE face_crop_path IS NOT NULL AND face_crop_path != ''").fetchall()

@@ -1,5 +1,8 @@
+import json
+import mimetypes
 import os
 import platform
+import socket
 import subprocess
 import sys
 import tempfile
@@ -12,7 +15,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -37,6 +40,7 @@ from .database import (
     cleanup_and_optimize_db,
     db_cursor,
     embedding_to_blob,
+    get_curation_stats,
     get_dashboard_stats,
     get_person_by_id,
     get_setting,
@@ -44,6 +48,16 @@ from .database import (
     init_db,
     list_people_with_stats,
     set_setting,
+)
+from .curation_engine import (
+    ISSUE_LABELS,
+    curation_analyzer,
+    curation_sort_manager,
+    delete_curation_items_to_recycle_bin,
+    get_quality_settings,
+    preview_curation_sort,
+    recompute_all_classifications,
+    save_quality_settings,
 )
 from .face_engine import (
     face_engine,
@@ -119,6 +133,7 @@ class ModelSwitchPayload(BaseModel):
 
 class PreferencesPayload(BaseModel):
     auto_scan_on_startup: Optional[bool] = None
+    allow_lan_access: Optional[bool] = None
 
 
 class PersonUpdatePayload(BaseModel):
@@ -139,6 +154,10 @@ class ScanStartPayload(BaseModel):
 class OpenPathPayload(BaseModel):
     path: str
     select_file: bool = False
+
+
+class CopyImagePayload(BaseModel):
+    path: str
 
 
 class FaceAssignPayload(BaseModel):
@@ -166,6 +185,46 @@ class SortExecutePayload(BaseModel):
     source_folder_id: Optional[int] = None
     mode: str = "copy"
     use_relative_subpath: bool = False
+
+
+class CurationAnalyzePayload(BaseModel):
+    folder_id: Optional[int] = None
+    force_rescan: bool = False
+
+
+class CurationSettingsPayload(BaseModel):
+    preset: Optional[str] = None
+    thresholds: Optional[Dict[str, Any]] = None
+
+
+class CurationMarkPayload(BaseModel):
+    item_ids: List[int]
+    manual_status: Optional[str] = None  # 'keep' | 'reject' | None
+
+
+class CurationDeletePayload(BaseModel):
+    item_ids: List[int]
+    confirm: bool = False
+
+
+class CurationSortPreviewPayload(BaseModel):
+    scope: str = "unusable"
+    structure: str = "by_category"
+    item_ids: Optional[List[int]] = None
+    source_folder_id: Optional[int] = None
+    media_type: str = "all"
+    preserve_subfolders: bool = True
+
+
+class CurationSortExecutePayload(BaseModel):
+    destination_dir: str
+    scope: str = "unusable"
+    structure: str = "by_category"
+    mode: str = "copy"
+    item_ids: Optional[List[int]] = None
+    source_folder_id: Optional[int] = None
+    media_type: str = "all"
+    preserve_subfolders: bool = True
 
 
 # --- Helper for Reference Image Processing ---
@@ -341,6 +400,26 @@ SERVER_STARTED_AT = time.time()
 SERVER_STARTED_ISO = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
 
+def _detect_lan_ips() -> List[str]:
+    ips: List[str] = []
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            primary = s.getsockname()[0]
+            if primary and not primary.startswith("127.") and not primary.startswith("169.254."):
+                ips.append(primary)
+    except OSError:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            addr = info[4][0]
+            if addr and not addr.startswith("127.") and not addr.startswith("169.254.") and addr not in ips:
+                ips.append(addr)
+    except OSError:
+        pass
+    return ips
+
+
 def _get_server_info() -> Dict[str, Any]:
     db_bytes = DB_PATH.stat().st_size if DB_PATH.exists() else 0
     models_bytes = 0
@@ -350,11 +429,26 @@ def _get_server_info() -> Dict[str, Any]:
                 models_bytes += f.stat().st_size
             except OSError:
                 pass
+    bound_host = os.environ.get("FINDFACE_BOUND_HOST", HOST)
+    allow_lan_setting = get_setting("allow_lan_access", "0") == "1"
+    lan_active = bound_host == "0.0.0.0"
+    lan_ips = _detect_lan_ips()
+    lan_urls = [f"http://{ip}:{PORT}" for ip in lan_ips]
+    firewall_cmd = (
+        f'New-NetFirewallRule -DisplayName "FindFace Lokal LAN ({PORT})" '
+        f"-Direction Inbound -Protocol TCP -LocalPort {PORT} -Action Allow"
+    )
     return {
         "online": True,
-        "host": HOST,
+        "host": bound_host,
         "port": PORT,
-        "url": f"http://{HOST}:{PORT}",
+        "url": f"http://127.0.0.1:{PORT}",
+        "allow_lan_access": allow_lan_setting,
+        "lan_active": lan_active,
+        "lan_needs_restart": allow_lan_setting != lan_active,
+        "lan_ips": lan_ips,
+        "lan_urls": lan_urls,
+        "firewall_command": firewall_cmd,
         "pid": os.getpid(),
         "started_at": SERVER_STARTED_ISO,
         "uptime_seconds": max(0, int(time.time() - SERVER_STARTED_AT)),
@@ -372,6 +466,8 @@ def api_status() -> Dict[str, Any]:
         "models": face_engine.status,
         "scan": scan_manager.get_status(),
         "sort": sort_manager.get_status(),
+        "curation_analyze": curation_analyzer.get_status(),
+        "curation_sort": curation_sort_manager.get_status(),
         "server": _get_server_info(),
     }
 
@@ -385,8 +481,8 @@ def api_system_server() -> Dict[str, Any]:
 def api_system_restart() -> Dict[str, Any]:
     if scan_manager.get_status()["running"]:
         raise HTTPException(status_code=409, detail="Hentikan pemindaian terlebih dahulu sebelum restart server.")
-    if sort_manager.get_status()["running"]:
-        raise HTTPException(status_code=409, detail="Hentikan proses sortir terlebih dahulu sebelum restart server.")
+    if sort_manager.get_status()["running"] or curation_analyzer.get_status()["running"] or curation_sort_manager.get_status()["running"]:
+        raise HTTPException(status_code=409, detail="Hentikan proses sortir atau analisis kurasi terlebih dahulu sebelum restart server.")
     if face_engine.status.get("switching"):
         raise HTTPException(status_code=409, detail="Tunggu pergantian model AI selesai sebelum restart server.")
 
@@ -423,8 +519,13 @@ def api_system_restart() -> Dict[str, Any]:
 
 @app.post("/api/system/shutdown")
 def api_system_shutdown() -> Dict[str, Any]:
-    if scan_manager.get_status()["running"] or sort_manager.get_status()["running"]:
-        raise HTTPException(status_code=409, detail="Hentikan pemindaian atau sortir terlebih dahulu sebelum mematikan server.")
+    if (
+        scan_manager.get_status()["running"]
+        or sort_manager.get_status()["running"]
+        or curation_analyzer.get_status()["running"]
+        or curation_sort_manager.get_status()["running"]
+    ):
+        raise HTTPException(status_code=409, detail="Hentikan pemindaian, sortir, atau analisis kurasi terlebih dahulu sebelum mematikan server.")
 
     def _do_shutdown() -> None:
         time.sleep(0.4)
@@ -453,10 +554,15 @@ def api_open_app_dir(target: str = Query("data")) -> Dict[str, Any]:
 
 @app.post("/api/system/optimize")
 def api_system_optimize() -> Dict[str, Any]:
-    if scan_manager.get_status()["running"] or sort_manager.get_status()["running"]:
+    if (
+        scan_manager.get_status()["running"]
+        or sort_manager.get_status()["running"]
+        or curation_analyzer.get_status()["running"]
+        or curation_sort_manager.get_status()["running"]
+    ):
         raise HTTPException(
             status_code=409,
-            detail="Hentikan pemindaian atau sortir terlebih dahulu sebelum optimasi database.",
+            detail="Hentikan pemindaian, sortir, atau analisis kurasi terlebih dahulu sebelum optimasi database.",
         )
     try:
         res = cleanup_and_optimize_db(THUMBS_DIR, FACES_DIR, FACE_PREVIEWS_DIR)
@@ -579,9 +685,13 @@ def api_switch_model(payload: ModelSwitchPayload) -> Dict[str, Any]:
 def api_update_preferences(payload: PreferencesPayload) -> Dict[str, Any]:
     if payload.auto_scan_on_startup is not None:
         set_setting("auto_scan_on_startup", "1" if payload.auto_scan_on_startup else "0")
+    if payload.allow_lan_access is not None:
+        set_setting("allow_lan_access", "1" if payload.allow_lan_access else "0")
     return {
         "ok": True,
         "auto_scan_on_startup": get_setting("auto_scan_on_startup", "1") != "0",
+        "allow_lan_access": get_setting("allow_lan_access", "0") == "1",
+        "server": _get_server_info(),
     }
 
 
@@ -648,6 +758,52 @@ def api_open_path(payload: OpenPathPayload) -> Dict[str, Any]:
         return {"ok": True}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Gagal membuka Explorer: {e}")
+
+
+@app.post("/api/system/copy-image")
+def api_copy_image_clipboard(payload: CopyImagePayload, request: Request) -> Dict[str, Any]:
+    """Localhost Windows native clipboard fallback for copying an image with EXIF orientation preserved."""
+    client_host = request.client.host if request.client else ""
+    if client_host not in ("127.0.0.1", "::1", "localhost"):
+        raise HTTPException(
+            status_code=403,
+            detail="Clipboard sistem hanya tersedia untuk akses dari komputer lokal. Gunakan klik kanan → Copy image pada browser.",
+        )
+    target = Path(payload.path)
+    if not target.exists() or not target.is_file():
+        raise HTTPException(status_code=404, detail="File gambar tidak ditemukan di disk.")
+    if os.name != "nt":
+        raise HTTPException(status_code=400, detail="Fallback clipboard sistem hanya tersedia di Windows.")
+
+    from PIL import Image, ImageOps
+
+    tmp_png = Path(tempfile.gettempdir()) / f"findface_clip_{uuid.uuid4().hex[:10]}.png"
+    try:
+        with Image.open(target) as img:
+            img = ImageOps.exif_transpose(img).convert("RGB")
+            img.save(str(tmp_png), format="PNG")
+
+        ps_path = str(tmp_png).replace("'", "''")
+        ps_cmd = (
+            "Add-Type -AssemblyName System.Windows.Forms; "
+            "Add-Type -AssemblyName System.Drawing; "
+            f"$img = [System.Drawing.Image]::FromFile('{ps_path}'); "
+            "[System.Windows.Forms.Clipboard]::SetImage($img); "
+            "$img.Dispose();"
+        )
+        res = subprocess.run(
+            ["powershell", "-NoProfile", "-STA", "-Command", ps_cmd],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        if res.returncode != 0:
+            raise RuntimeError((res.stderr or res.stdout or "PowerShell clipboard error").strip())
+        return {"ok": True, "filename": target.name}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Gagal menyalin gambar ke clipboard: {e}")
+    finally:
+        _safe_unlink(tmp_png)
 
 
 # --- People Endpoints ---
@@ -967,11 +1123,12 @@ def api_add_folder(payload: FolderCreatePayload) -> Dict[str, Any]:
 
 @app.delete("/api/folders/{folder_id}")
 def api_delete_folder(folder_id: int) -> Dict[str, Any]:
-    if scan_manager.get_status()["running"]:
-        raise HTTPException(status_code=409, detail="Hentikan pemindaian terlebih dahulu sebelum menghapus folder.")
+    if scan_manager.get_status()["running"] or curation_analyzer.get_status()["running"]:
+        raise HTTPException(status_code=409, detail="Hentikan pemindaian atau analisis kurasi terlebih dahulu sebelum menghapus folder.")
     with db_cursor() as (_, cur):
         thumbs = cur.execute(
-            "SELECT thumb_path FROM photos WHERE source_folder_id = ?", (folder_id,)
+            "SELECT thumb_path FROM photos WHERE source_folder_id = ? UNION SELECT thumb_path FROM curation_items WHERE source_folder_id = ?",
+            (folder_id, folder_id),
         ).fetchall()
         cur.execute("DELETE FROM source_folders WHERE id = ?", (folder_id,))
         if cur.rowcount == 0:
@@ -1576,6 +1733,477 @@ def api_sort_history() -> Dict[str, Any]:
     with db_cursor() as (_, cur):
         rows = cur.execute(
             "SELECT * FROM export_history ORDER BY id DESC LIMIT 20"
+        ).fetchall()
+    return {"history": [dict(r) for r in rows]}
+
+
+# --- Media Quality Curation (Photo & Video) Endpoints ---
+
+def _curation_eff_status_expr(alias: str = "c") -> str:
+    return (
+        f"CASE "
+        f"WHEN {alias}.manual_status = 'keep' THEN 'good' "
+        f"WHEN {alias}.manual_status = 'reject' THEN 'unusable' "
+        f"ELSE {alias}.auto_status END"
+    )
+
+
+def _format_curation_row(r: Any) -> Dict[str, Any]:
+    d = dict(r)
+    try:
+        issues = json.loads(d.get("issues_json") or "[]")
+    except Exception:
+        issues = []
+    d["issues"] = issues
+    d["issue_labels"] = [ISSUE_LABELS.get(k, k) for k in issues]
+    manual = d.get("manual_status")
+    if manual == "keep":
+        d["effective_status"] = "good"
+    elif manual == "reject":
+        d["effective_status"] = "unusable"
+    else:
+        d["effective_status"] = d.get("auto_status") or "good"
+    d.pop("color_hist", None)
+    return d
+
+
+@app.get("/api/curation/status")
+def api_curation_status() -> Dict[str, Any]:
+    return {
+        "analyze": curation_analyzer.get_status(),
+        "sort": curation_sort_manager.get_status(),
+        "stats": get_curation_stats(),
+        "settings": get_quality_settings(),
+    }
+
+
+@app.post("/api/curation/analyze/start")
+def api_curation_analyze_start(payload: CurationAnalyzePayload) -> Dict[str, Any]:
+    try:
+        st = curation_analyzer.start_analyze(
+            folder_id=payload.folder_id,
+            force_rescan=payload.force_rescan,
+        )
+        return {"analyze": st}
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@app.post("/api/curation/analyze/cancel")
+def api_curation_analyze_cancel() -> Dict[str, Any]:
+    cancelled = curation_analyzer.cancel()
+    return {"cancelled": cancelled, "analyze": curation_analyzer.get_status()}
+
+
+@app.get("/api/curation/settings")
+def api_curation_get_settings() -> Dict[str, Any]:
+    return get_quality_settings()
+
+
+@app.post("/api/curation/settings")
+def api_curation_update_settings(payload: CurationSettingsPayload) -> Dict[str, Any]:
+    settings = save_quality_settings(
+        preset_id=payload.preset,
+        custom_thresholds=payload.thresholds,
+    )
+    recalc = recompute_all_classifications(settings)
+    return {
+        "settings": settings,
+        "recalc": recalc,
+        "stats": recalc["stats"],
+    }
+
+
+def _build_curation_where(
+    status: str = "all",
+    media_type: str = "all",
+    issue: str = "all",
+    source_folder_id: Optional[int] = None,
+    parent_folder: Optional[str] = None,
+    search: Optional[str] = None,
+) -> tuple:
+    eff_expr = _curation_eff_status_expr("c")
+    where_clauses: List[str] = ["1=1"]
+    params: List[Any] = []
+
+    st = (status or "all").lower()
+    if st == "unusable":
+        where_clauses.append(f"({eff_expr}) = 'unusable'")
+    elif st == "review":
+        where_clauses.append(f"({eff_expr}) = 'review'")
+    elif st == "flagged":
+        where_clauses.append(f"({eff_expr}) IN ('unusable', 'review')")
+    elif st == "good":
+        where_clauses.append(f"({eff_expr}) = 'good'")
+    elif st == "manual":
+        where_clauses.append("c.manual_status IS NOT NULL")
+
+    mt = (media_type or "all").lower()
+    if mt in ("photo", "video"):
+        where_clauses.append("c.media_type = ?")
+        params.append(mt)
+
+    iss = (issue or "all").lower()
+    if iss == "duplicate_all":
+        where_clauses.append("c.dup_group_id IS NOT NULL")
+    elif iss == "duplicate":
+        where_clauses.append("c.dup_group_id IS NOT NULL AND c.is_dup_best = 0")
+    elif iss != "all":
+        where_clauses.append("c.issues_json LIKE ?")
+        params.append(f'%"{iss}"%')
+
+    if source_folder_id is not None:
+        where_clauses.append("c.source_folder_id = ?")
+        params.append(source_folder_id)
+
+    if parent_folder:
+        where_clauses.append("c.parent_folder_name = ?")
+        params.append(parent_folder)
+
+    if search and search.strip():
+        q = f"%{search.strip()}%"
+        where_clauses.append("(c.filename LIKE ? OR c.parent_folder_name LIKE ? OR c.relative_folder LIKE ?)")
+        params.extend([q, q, q])
+
+    return where_clauses, params
+
+
+@app.get("/api/curation/items")
+def api_curation_list_items(
+    status: str = Query("flagged"),
+    media_type: str = Query("all"),
+    issue: str = Query("all"),
+    source_folder_id: Optional[int] = Query(None),
+    parent_folder: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+    sort_by: str = Query("worst_score"),
+    page: int = Query(1, ge=1),
+    page_size: int = Query(100, ge=1, le=500),
+) -> Dict[str, Any]:
+    where_clauses, params = _build_curation_where(
+        status=status,
+        media_type=media_type,
+        issue=issue,
+        source_folder_id=source_folder_id,
+        parent_folder=parent_folder,
+        search=search,
+    )
+    where_sql = " AND ".join(where_clauses)
+
+    order_map = {
+        "worst_score": "c.quality_score ASC, c.file_size DESC, c.filename COLLATE NOCASE ASC",
+        "best_score": "c.quality_score DESC, c.filename COLLATE NOCASE ASC",
+        "largest_size": "c.file_size DESC, c.quality_score ASC",
+        "most_blurry": "c.blur_score ASC, c.quality_score ASC",
+        "darkest": "c.brightness ASC, c.quality_score ASC",
+        "duplicates": "CASE WHEN c.dup_group_id IS NULL THEN 1 ELSE 0 END ASC, c.dup_group_id ASC, c.is_dup_best DESC, c.quality_score DESC",
+        "name": "c.parent_folder_name COLLATE NOCASE ASC, c.filename COLLATE NOCASE ASC",
+    }
+    order_sql = order_map.get(sort_by, order_map["worst_score"])
+    offset = (page - 1) * page_size
+
+    with db_cursor() as (_, cur):
+        agg = cur.execute(
+            f"SELECT COUNT(*) AS cnt, COALESCE(SUM(c.file_size), 0) AS total_bytes FROM curation_items c WHERE {where_sql}",
+            params,
+        ).fetchone()
+        total = int(agg["cnt"] or 0)
+        total_bytes = int(agg["total_bytes"] or 0)
+
+        rows = cur.execute(
+            f"""
+            SELECT
+                c.id, c.source_folder_id, c.photo_id, c.file_path, c.filename,
+                c.parent_folder_name, c.relative_folder, c.media_type,
+                c.file_size, c.file_mtime, c.width, c.height, c.duration_sec,
+                c.thumb_path, c.quality_score, c.blur_score, c.brightness,
+                c.dark_ratio, c.bright_ratio, c.contrast_score, c.edge_density,
+                c.is_corrupt, c.issues_json, c.auto_status, c.manual_status,
+                c.dup_group_id, c.is_dup_best, c.dup_distance, c.analyzed_at
+            FROM curation_items c
+            WHERE {where_sql}
+            ORDER BY {order_sql}
+            LIMIT ? OFFSET ?
+            """,
+            params + [page_size, offset],
+        ).fetchall()
+
+        # Available parent folders facet (excluding parent_folder filter itself)
+        pf_where = [c for c in where_clauses if c != "c.parent_folder_name = ?"]
+        pf_params: List[Any] = []
+        p_idx = 0
+        for clause in where_clauses:
+            q_cnt = clause.count("?")
+            if clause != "c.parent_folder_name = ?":
+                pf_params.extend(params[p_idx : p_idx + q_cnt])
+            p_idx += q_cnt
+
+        folder_facets = cur.execute(
+            f"""
+            SELECT c.parent_folder_name AS name, COUNT(*) AS count
+            FROM curation_items c
+            WHERE {' AND '.join(pf_where)}
+            GROUP BY c.parent_folder_name
+            ORDER BY c.parent_folder_name COLLATE NOCASE ASC
+            """,
+            pf_params,
+        ).fetchall()
+
+    items = [_format_curation_row(r) for r in rows]
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    return {
+        "total": total,
+        "total_bytes": total_bytes,
+        "page": page,
+        "page_size": page_size,
+        "total_pages": total_pages,
+        "items": items,
+        "parent_folders": [dict(f) for f in folder_facets],
+        "stats": get_curation_stats(),
+    }
+
+
+@app.get("/api/curation/items/select-ids")
+def api_curation_select_ids(
+    mode: str = Query("unusable", description="'unusable' | 'duplicates_redundant' | 'flagged' | 'review' | 'filtered'"),
+    status: str = Query("all"),
+    media_type: str = Query("all"),
+    issue: str = Query("all"),
+    source_folder_id: Optional[int] = Query(None),
+    parent_folder: Optional[str] = Query(None),
+    search: Optional[str] = Query(None),
+) -> Dict[str, Any]:
+    if mode == "unusable":
+        where_clauses, params = _build_curation_where(
+            status="unusable", media_type=media_type, issue="all",
+            source_folder_id=source_folder_id, parent_folder=parent_folder, search=search,
+        )
+    elif mode == "duplicates_redundant":
+        where_clauses, params = _build_curation_where(
+            status="all", media_type=media_type, issue="duplicate",
+            source_folder_id=source_folder_id, parent_folder=parent_folder, search=search,
+        )
+        # Never auto-select items user explicitly marked 'keep'
+        where_clauses.append("(c.manual_status IS NULL OR c.manual_status != 'keep')")
+    elif mode == "flagged":
+        where_clauses, params = _build_curation_where(
+            status="flagged", media_type=media_type, issue="all",
+            source_folder_id=source_folder_id, parent_folder=parent_folder, search=search,
+        )
+    elif mode == "review":
+        where_clauses, params = _build_curation_where(
+            status="review", media_type=media_type, issue="all",
+            source_folder_id=source_folder_id, parent_folder=parent_folder, search=search,
+        )
+    else:
+        where_clauses, params = _build_curation_where(
+            status=status, media_type=media_type, issue=issue,
+            source_folder_id=source_folder_id, parent_folder=parent_folder, search=search,
+        )
+
+    where_sql = " AND ".join(where_clauses)
+    with db_cursor() as (_, cur):
+        rows = cur.execute(
+            f"SELECT c.id, c.filename, c.media_type, c.file_size FROM curation_items c WHERE {where_sql}",
+            params,
+        ).fetchall()
+
+    ids = [int(r["id"]) for r in rows]
+    total_bytes = sum(int(r["file_size"] or 0) for r in rows)
+    photo_cnt = sum(1 for r in rows if r["media_type"] != "video")
+    video_cnt = sum(1 for r in rows if r["media_type"] == "video")
+    samples = [
+        {"id": int(r["id"]), "filename": r["filename"], "media_type": r["media_type"], "file_size": int(r["file_size"] or 0)}
+        for r in rows[:40]
+    ]
+    return {
+        "ids": ids,
+        "count": len(ids),
+        "photo_count": photo_cnt,
+        "video_count": video_cnt,
+        "total_bytes": total_bytes,
+        "samples": samples,
+    }
+
+
+@app.post("/api/curation/items/summary")
+def api_curation_items_summary(payload: CurationDeletePayload) -> Dict[str, Any]:
+    clean_ids = sorted({int(i) for i in payload.item_ids if int(i) > 0})
+    if not clean_ids:
+        return {"count": 0, "photo_count": 0, "video_count": 0, "total_bytes": 0, "samples": []}
+    with db_cursor() as (_, cur):
+        rows = []
+        for start in range(0, len(clean_ids), 500):
+            chunk = clean_ids[start : start + 500]
+            ph = ",".join("?" for _ in chunk)
+            rows.extend(
+                cur.execute(
+                    f"SELECT id, filename, parent_folder_name, media_type, file_size FROM curation_items WHERE id IN ({ph})",
+                    chunk,
+                ).fetchall()
+            )
+    total_bytes = sum(int(r["file_size"] or 0) for r in rows)
+    photo_cnt = sum(1 for r in rows if r["media_type"] != "video")
+    video_cnt = sum(1 for r in rows if r["media_type"] == "video")
+    samples = [
+        {
+            "id": int(r["id"]),
+            "filename": r["filename"],
+            "parent_folder_name": r["parent_folder_name"],
+            "media_type": r["media_type"],
+            "file_size": int(r["file_size"] or 0),
+        }
+        for r in rows[:50]
+    ]
+    return {
+        "count": len(rows),
+        "photo_count": photo_cnt,
+        "video_count": video_cnt,
+        "total_bytes": total_bytes,
+        "samples": samples,
+    }
+
+
+@app.get("/api/curation/items/{item_id}")
+def api_curation_item_detail(item_id: int) -> Dict[str, Any]:
+    with db_cursor() as (_, cur):
+        row = cur.execute(
+            """
+            SELECT c.*, sf.name AS source_folder_name
+            FROM curation_items c
+            LEFT JOIN source_folders sf ON sf.id = c.source_folder_id
+            WHERE c.id = ?
+            """,
+            (item_id,),
+        ).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Item media tidak ditemukan.")
+
+        item = _format_curation_row(row)
+        item["file_exists"] = Path(item["file_path"]).exists()
+
+        dup_siblings: List[Dict[str, Any]] = []
+        if item.get("dup_group_id"):
+            sib_rows = cur.execute(
+                """
+                SELECT id, filename, media_type, file_size, width, height, thumb_path,
+                       quality_score, blur_score, auto_status, manual_status, is_dup_best, dup_distance, issues_json
+                FROM curation_items
+                WHERE dup_group_id = ?
+                ORDER BY is_dup_best DESC, quality_score DESC
+                """,
+                (item["dup_group_id"],),
+            ).fetchall()
+            dup_siblings = [_format_curation_row(s) for s in sib_rows]
+        item["dup_siblings"] = dup_siblings
+    return {"item": item}
+
+
+@app.get("/api/curation/items/{item_id}/media")
+def api_curation_item_media(item_id: int):
+    with db_cursor() as (_, cur):
+        row = cur.execute(
+            "SELECT file_path, thumb_path, media_type FROM curation_items WHERE id = ?",
+            (item_id,),
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Media tidak ditemukan.")
+    orig = Path(row["file_path"])
+    if orig.exists():
+        mime, _ = mimetypes.guess_type(str(orig))
+        return FileResponse(str(orig), media_type=mime or None)
+    if row["media_type"] != "video" and row["thumb_path"] and (THUMBS_DIR / row["thumb_path"]).exists():
+        return FileResponse(str(THUMBS_DIR / row["thumb_path"]), media_type="image/jpeg")
+    raise HTTPException(status_code=404, detail="File media asli tidak ditemukan di disk.")
+
+
+@app.post("/api/curation/items/mark")
+def api_curation_mark_items(payload: CurationMarkPayload) -> Dict[str, Any]:
+    clean_ids = sorted({int(i) for i in payload.item_ids if int(i) > 0})
+    if not clean_ids:
+        raise HTTPException(status_code=400, detail="Pilih minimal 1 file untuk diperbarui statusnya.")
+    ms = payload.manual_status
+    if ms is not None:
+        ms = ms.lower().strip()
+        if ms not in ("keep", "reject"):
+            raise HTTPException(status_code=400, detail="manual_status harus 'keep', 'reject', atau null.")
+
+    with db_cursor() as (_, cur):
+        for start in range(0, len(clean_ids), 500):
+            chunk = clean_ids[start : start + 500]
+            ph = ",".join("?" for _ in chunk)
+            cur.execute(
+                f"UPDATE curation_items SET manual_status = ? WHERE id IN ({ph})",
+                [ms] + chunk,
+            )
+
+    return {
+        "updated": len(clean_ids),
+        "manual_status": ms,
+        "stats": get_curation_stats(),
+    }
+
+
+@app.post("/api/curation/delete")
+def api_curation_delete(payload: CurationDeletePayload) -> Dict[str, Any]:
+    if not payload.confirm:
+        raise HTTPException(status_code=400, detail="Konfirmasi pengguna wajib diberikan sebelum memindahkan file ke Recycle Bin.")
+    try:
+        res = delete_curation_items_to_recycle_bin(payload.item_ids)
+        return res
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Gagal memindahkan file ke Recycle Bin: {e}")
+
+
+@app.post("/api/curation/sort/preview")
+def api_curation_sort_preview(payload: CurationSortPreviewPayload) -> Dict[str, Any]:
+    return preview_curation_sort(
+        scope=payload.scope,
+        structure=payload.structure,
+        item_ids=payload.item_ids,
+        source_folder_id=payload.source_folder_id,
+        media_type=payload.media_type,
+        preserve_subfolders=payload.preserve_subfolders,
+    )
+
+
+@app.post("/api/curation/sort/start")
+def api_curation_sort_start(payload: CurationSortExecutePayload) -> Dict[str, Any]:
+    try:
+        st = curation_sort_manager.start_sort(
+            destination_dir=payload.destination_dir,
+            scope=payload.scope,
+            structure=payload.structure,
+            mode=payload.mode,
+            item_ids=payload.item_ids,
+            source_folder_id=payload.source_folder_id,
+            media_type=payload.media_type,
+            preserve_subfolders=payload.preserve_subfolders,
+        )
+        return {"sort": st}
+    except RuntimeError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Gagal memulai sortir kurasi: {e}")
+
+
+@app.post("/api/curation/sort/cancel")
+def api_curation_sort_cancel() -> Dict[str, Any]:
+    cancelled = curation_sort_manager.cancel()
+    return {"cancelled": cancelled, "sort": curation_sort_manager.get_status()}
+
+
+@app.get("/api/curation/history")
+def api_curation_history() -> Dict[str, Any]:
+    with db_cursor() as (_, cur):
+        rows = cur.execute(
+            "SELECT * FROM curation_history ORDER BY id DESC LIMIT 25"
         ).fetchall()
     return {"history": [dict(r) for r in rows]}
 
